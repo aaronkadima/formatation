@@ -1,0 +1,9 @@
+<div class="row head"><div><p class="kicker" id="role">Atendimento</p><h1 id="title">Meus pedidos</h1></div><button id="reload">Atualizar</button></div>
+<div id="message" role="status"></div>
+<div id="settings"></div>
+<div id="simulation"></div>
+<div id="notice" aria-live="polite"></div>
+<div class="row search"><form id="lookup"><label for="code">Código de acompanhamento</label><div class="row"><input id="code" maxlength="20" placeholder="FMT-…" autocomplete="off" autocapitalize="characters"><button class="solid">Localizar</button><button type="button" id="clear">Limpar</button></div></form><span class="minor" id="last"></span></div>
+<div id="orders">Consultando pedidos…</div>
+<div class="row bottom"><button id="back" hidden>Anterior</button><span id="current"></span><button id="more" hidden>Próxima página</button></div>
+<dialog id="dlg" aria-labelledby="name"><div class="modalhead"><h2 id="name">Pedido</h2><button type="button" aria-label="Fechar" class="close">×</button></div><div id="detail"></div><p id="error" role="alert"></p></dialog>

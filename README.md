@@ -1,5 +1,9 @@
 # formatation
 
+A [versão publicada da Formatation](site/README.md) tem catálogo, simulação de preço, envio condicionado à aprovação do Pix e painel do cliente. O protótipo de revisão e [elaboração de artigos a partir de dissertações](https://formatation-dev.attentivecaramel8.chatgpt.site/#artigo) fica apenas em DEV. A documentação abaixo descreve a implementação React anterior.
+
+## Implementação React anterior
+
 Plataforma da **formatation**: site institucional, pedido de orçamento com upload de arquivos, área do cliente (aprovar orçamento, baixar entrega) e painel administrativo.
 
 React + Vite + TypeScript no front; Supabase (Postgres, Auth e Storage) no backend. Pagamento é combinado fora do site (Pix/cartão pelo WhatsApp).

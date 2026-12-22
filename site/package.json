@@ -1,0 +1,11 @@
+{
+  "name": "formatation-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/run.cjs && node tests/flow.mjs && node tests/article.cjs"
+  },
+  "devDependencies": { "pdfjs-dist": "5.6.205" }
+}
