@@ -95,7 +95,7 @@ async function paperAction(cmd,i){
   case 'read':modal('Leitura integral','<div class="articleProof">'+esc(articleText(s))+'</div>'+paperButton('Exportar artigo','export','primary'));return;
   case 'export':{
    const warn=articleSummary(s).warnings;
-   modal('Exportar rascunho',`<p>${esc(articleStatus())}</p><p class="hint">${warn.length?'Existem '+warn.length+' pontos de conferência. ':''}A versão editável contém o texto, sem figuras ou tabelas. O mapa das fontes é um arquivo separado.</p>${paperButton('Artigo editável em Word (.docx)','docx','primary')}${paperButton('Texto simples (.txt)','txt')}${paperButton('Mapa das fontes (.txt)','map')}${paperButton('Salvar projeto completo','save-project','soft')}`);return;
+   modal('Exportar rascunho',`<p>${esc(articleStatus())}</p><p class="hint">${warn.length?'Há '+checkCount(warn.length)+'. ':''}A versão editável contém o texto, sem figuras ou tabelas. O mapa das fontes é um arquivo separado.</p>${paperButton('Artigo editável em Word (.docx)','docx','primary')}${paperButton('Texto simples (.txt)','txt')}${paperButton('Mapa das fontes (.txt)','map')}${paperButton('Salvar projeto completo','save-project','soft')}`);return;
   }
   case 'txt':save(articleText(s),'Formatation_Artigo.txt');return;
   case 'docx':save(articleDocx(s),'Formatation_Artigo.docx');return;

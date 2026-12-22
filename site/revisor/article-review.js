@@ -60,16 +60,48 @@ function localRevision(source,lang,area,rules=[]){
  const full=output.split('\n').map(x=>polishExtract(x,lang)).join('\n');
  return safeAlternative(source,full)?full:safeAlternative(source,output)?output:source;
 }
+// O valor e a unidade são verificados juntos. O alerta não afirma que um dado está errado.
+function articleConsistency(a,lang){
+ const o=a.output,alerts=[],body=[o.methods,o.results,o.discussion].join('\n');
+ function measures(s){
+  const values=new Map();
+  for(const m of s.matchAll(/(?<![\p{L}\d.,])(?:[−+-]?\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?\s*(?:%|MPa|GPa|kPa|Pa|kN|N|kW|MW|mm²|cm²|m²|mm³|cm³|m³|mm|cm|km|kg|mg|mL|m|°C|°|Hz|min|s|h)|(?:p|R²)\s*(?:<=|>=|[<>=≤≥])\s*0[.,]\d+)(?![\p{L}\d])/gu)){
+   const label=m[0].replace(/\s+/g,' ');
+   const key=label.replace(/\s/g,'').replace(/−/g,'-');
+   values.set(key,label);
+  }
+  return values;
+ }
+ const core=measures(body);
+ for(const k of ['abstract','conclusion']){
+  const only=[...measures(o[k])].filter(([x])=>!core.has(x)).map(([,x])=>x);
+  if(only.length)alerts.push('Na seção “'+a.names[k]+'”, confira '+only.slice(0,6).join(', ')+(only.length>6?' e outros valores':'')+'. Não encontrei a mesma grafia e unidade nos métodos, resultados ou discussão.');
+ }
+ const draft=[o.abstract,o.intro,body,o.conclusion].join('\n');
+ if(lang==='en'){
+  const tokens=new Set(low(draft).match(/[a-z]+/g)||[]);
+  const variants=[['behaviour','behavior'],['fibre','fiber'],['fibres','fibers'],['modelling','modeling'],['modelled','modeled'],['analysed','analyzed'],['analyse','analyze'],['optimisation','optimization'],['colour','color'],['centre','center'],['standardised','standardized'],['characterisation','characterization']];
+  const mixed=variants.filter(pair=>pair.every(w=>tokens.has(w)));
+  if(mixed.length)alerts.push('Uniformize a variante de inglês escolhida pela revista. Confira '+mixed.map(p=>p.join(' / ')).join(', ')+'.');
+ }
+ if(/\b\d+[.,]\d+\s*(?:%|MPa|kN|mm|kg|cm|GPa|m|N)(?!\p{L})/u.test(draft)){
+  const decimals=[...draft.matchAll(/\b\d+([.,])\d{1,2}\s*(?:%|MPa|kN|mm|kg|cm|GPa|m|N)(?!\p{L})/gu)];
+  if(new Set(decimals.map(x=>x[1])).size>1)alerts.push('Há medidas com ponto e com vírgula decimal. Confirme a convenção da revista e os valores originais.');
+ }
+ return alerts;
+}
 function articleSummary(state){
  const a=state.result,o=a.output,body=articleKeys.filter(k=>k!=='references').map(k=>o[k]).join('\n');
- const warnings=[...a.warnings];
+ const warnings=[...a.warnings,...articleConsistency(a,state.opts.lang)];
  for(const k of articleKeys)if(!o[k].trim())warnings.push(a.names[k]+' sem evidência selecionada. Confira a fonte.');
  const linked=citedEntries(body,a.src.refs);
+ if(linked.ambiguous.length)warnings.push('Mais de uma referência corresponde a '+linked.ambiguous.join(', ')+'. Verifique autores e sufixos de ano.');
  if(linked.missing.length)warnings.push('Chamadas a conferir na dissertação: '+linked.missing.join(', ')+'.');
  if(linked.used.some(r=>!o.references.includes(r.text)))warnings.push('O texto foi alterado. Confira e atualize a lista de referências.');
+ if(linked.used.length&&a.picks.references.some(x=>!linked.used.includes(x)&&o.references.includes(x.text)))warnings.push('A bibliografia inclui uma referência cuja chamada não foi localizada no rascunho atual.');
  if(words(o.abstract)>250)warnings.push('Resumo com mais de 250 palavras. Confira o limite da revista.');
  const altered=articleKeys.filter(k=>k!=='references'&&JSON.stringify(scientificFacts(a.initial[k]))!==JSON.stringify(scientificFacts(o[k])));
- if(altered.length)warnings.push('Confira os números, as siglas ou as citações que mudaram em '+altered.map(k=>a.names[k]).join(', ')+'.');
+ if(altered.length)warnings.push('Confira as alterações de números, siglas ou citações '+(altered.length===1?'na seção ':'nas seções ')+altered.map(k=>'“'+a.names[k]+'”').join(', ')+'.');
  if(/(?:figura|table|figure|tabela|quadro)\s+\d/i.test(body))warnings.push('O texto menciona ilustrações ou tabelas. Confira-as e insira-as separadamente.');
  return {warnings:[...new Set(warnings)],count:words(body),linked};
 }

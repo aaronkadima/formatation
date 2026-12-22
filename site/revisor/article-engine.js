@@ -12,9 +12,9 @@ function articleNames(lang,type){
 const chapterTypes=[
  ['skip',/^(?:agradecimentos?|dedicatoria|epigrafe|prefacio|sumario|lista de .+|anexos?|apendices?|appendix|acknowledgments?|table of contents|list of .+|abbreviations)(?:\s+[a-z0-9])?$/],
  ['abstract',/^(?:resumo|abstract|resumen|summary)(?: geral)?$/],
- ['references',/^(?:referencias(?: bibliograficas)?|bibliografia|obras citadas|literatura citada|works cited|references|bibliography|literature cited)$/],
- ['conclusion',/^(?:conclusoes|conclusao|conclusions?|consideracoes finais|concluding remarks|sintese conclusiva|conclusoes gerais|general conclusions)(?: e .+| and .+)?$/],
- ['methods',/^(?:materiais? e metodos?|material e metodologia|material and methods|materials and methods|materials? & methods|methods?(?: and materials)?|metodologia|metodos? de pesquisa|procedimentos metodologicos|research methods|methodology|experimental (?:program(?:me)?|procedures?|study|methods|investigation|setup)|programa experimental|procedimentos experimentais|procedimento experimental|estrategia de (?:busca|revisao)|review methods|search strategy|desenho do estudo|amostragem|analise estatistica|protocolo de revisao|statistical analysis)(?:\s+(?:da|do|de|e|and)\s+.{1,50})?$/],
+ ['references',/^(?:referencias(?: bibliograficas)?|bibliografia|referencial bibliografico|obras citadas|literatura citada|works cited|references|bibliography|literature cited)$/],
+ ['conclusion',/^(?:conclusoes|conclusao|conclusions?|consideracoes finais|concluding remarks|sintese conclusiva|conclusoes gerais|conclusoes finais|general conclusions)(?: e .+| and .+)?$/],
+ ['methods',/^(?:materiais e metodos?|material e metodos?|material e metodologia|material and methods|materials and methods|materials? & methods|methods?(?: and materials)?|metodologia|metodos?|procedimentos de pesquisa|metodos? de pesquisa|analise de dados|delineamento experimental|procedimentos metodologicos|research methods|methodology|experimental (?:program(?:me)?|procedures?|study|methods|investigation|setup)|programa experimental|procedimentos experimentais|procedimento experimental|estrategia de (?:busca|revisao)|review methods|search strategy|desenho do estudo|amostragem|analise estatistica|protocolo de revisao|statistical analysis)(?:\s+(?:da|do|de|e|and)\s+.{1,50})?$/],
  ['combined',/^(?:resultados? e discuss(?:ao|oes)|discussao dos resultados|results? and discussion|results? & discussion|analise e discussao dos resultados)$/],
  ['results',/^(?:resultados?|results?|achados|findings|experimental results|principais resultados|analise dos resultados|apresentacao dos resultados|sintese das evidencias|evidence synthesis)(?:\s+(?:experimentais|obtidos|da .+|do .+|de .+))?$/],
  ['discussion',/^(?:discussao|discussion|general discussion|limitacoes|implicacoes|study limitations|limitations|perspectivas futuras|future work)(?:\s+(?:da|do|de|e|and)\s+.{1,45})?$/],
@@ -79,9 +79,11 @@ function scientificFacts(t){
 function safeAlternative(original,proposed,translation=false){
  if(!proposed.trim()||proposed.length>Math.max(400,original.length*2.1))return false;
  if(JSON.stringify(scientificFacts(original))!==JSON.stringify(scientificFacts(proposed)))return false;
+ const uncertain=s=>/\b(?:may|might|could|suggest\w*|likely|possibly|appears?|potentially|pode|podem|poderia\w*|parece\w*|suger\w*|possivel\w*|provavel\w*)\b/.test(fold(s));
+ if(uncertain(original)&&!uncertain(proposed))return false;
  const count=s=>(fold(s).match(/\b(?:nao|not|never|nunca|sem|without|nenhum|nenhuma|neither|nor|cannot|no(?= (?:evidence|significant|difference|effect|change|increase|decrease)))\b/g)||[]).length;
  if(count(original)!==count(proposed))return false;
- const direction=s=>(fold(s).match(/\b(?:aument\w*|cresceu|elevou|higher|high|increas\w*|greater|maiore?s?|diminui\w*|redu[cz]\w*|menore?s?|decreas\w*|lower|smaller|less)\b/g)||[]).map(w=>/^(?:aument|cresceu|elevou|high|increas|greater|maior)/.test(w)?'+':'-').join('');
+ const direction=s=>(fold(s).match(/\b(?:aument\w*|cresceu|elevou|higher|high|increas\w*|greater|maior(?:es)?|diminui\w*|redu[cz]\w*|menor(?:es)?|decreas\w*|lower|smaller|less)\b/g)||[]).map(w=>/^(?:aument|cresceu|elevou|high|increas|greater|maior)/.test(w)?'+':'-').join('');
  if(direction(original)!==direction(proposed))return false;
  const hasCausal=s=>/\b(?:causou|provou|comprovou|demonstrou que|garante|caused|proves?|proved|guarantees?)\b/.test(fold(s));
  if(!hasCausal(original)&&hasCausal(proposed))return false;
@@ -108,7 +110,7 @@ function citedEntries(body,refs){
     :left.slice(opening+1).split(';').at(-1).trim().match(/^([\p{L}][\p{L}'’-]+)(?:\s+et\s+al\.?|\s+(?:e|and|&)\s+[\p{L}'’-]+)?\s*,?$/u)?.[1];
   if(name&&!articleStop.has(name))years.set(name+' '+m[0],false);
  }
- const used=[],seen=new Set();
+ const used=[],seen=new Set(),ambiguous=new Set();
  for(const r of refs){
   const txt=fold(r.text);
   const number=Number(txt.match(/^\s*\[?(\d{1,4})(?:\]|\.)\s*/)?.[1]);
@@ -116,11 +118,11 @@ function citedEntries(body,refs){
   if(matched)numeric.delete(number);
   const lead=txt.replace(/^\s*[\d[.\]()]+\s*/,'').match(/^[\p{L}][\p{L}'’-]+/u)?.[0];
   if(lead)for(const y of txt.matchAll(/\b(?:19|20)\d{2}[a-z]?\b/g)){
-    const key=lead+' '+y[0];if(years.has(key)){matched=true;years.set(key,true)}
+    const key=lead+' '+y[0];if(years.has(key)){if(years.get(key)&&!seen.has(txt))ambiguous.add(key);matched=true;years.set(key,true)}
   }
   if(matched&&!seen.has(txt)){used.push(r);seen.add(txt)}
  }
- return {used,missing:[...[...numeric].map(n=>'['+n+']'),...[...years].filter(([,v])=>!v).map(([k])=>k)].slice(0,24)};
+ return {used,ambiguous:[...ambiguous].slice(0,12),missing:[...[...numeric].map(n=>'['+n+']'),...[...years].filter(([,v])=>!v).map(([k])=>k)].slice(0,24)};
 }
 function articleSource(raw,opts){
  const lines=checkSource(raw).split('\n'),rows=[],refs=[],keywords=[],headings=[];
@@ -145,7 +147,7 @@ function articleSource(raw,opts){
    keywords.push(...s.replace(/^[^:–]+[:–]\s*/,'').replace(/\.$/,'').split(/[;,]/).map(t=>t.trim()).filter(t=>t.length>=3&&t.length<70));continue;
   }
   if(!section&&!autoTitle&&index<35&&s.length>=18&&s.length<=170&&!/[.!?]$/.test(s)&&!/(?:universidade|universit[yé]|faculdade|instituto|programa de|orientador|submitted to|apresentad[ao] |departamento|pós-graduação|mestre em|mestrado em|doutorado em|dissertação de)/i.test(s)&&words(s)>=5)autoTitle=s.replace(/^#+\s*/,'');
-  if(!section&&firstNumbered>=0&&index<firstNumbered)continue;
+  if(!section&&((firstNumbered>=0&&index<firstNumbered)||s.replace(/^#+\s*/,'')===autoTitle))continue;
   const pos={line:index+1,page,chapter:sectionLabel};
   if(section==='references'){
    if(refs.length>=3000)continue;
@@ -161,6 +163,7 @@ function articleSource(raw,opts){
    if(rows.length>=25000)throw Error('Mais de 25 mil frases. Selecione o recorte temático da dissertação.');
    if(original.length<23||original.length>1300||!/[a-záéíóúçã]/i.test(original)||words(original)<5)continue;
    if(/(?:esta |desta |nesta |a presente |this )?(?:disserta[cç][aã]o|tese|thesis) (?:est[aá] (?:organizada|dividida)|is (?:organized|divided))|^(?:no |o |neste |in |the )?(?:cap[ií]tulo|chapter)\s+(?:\d+|[IVX]+)\b|(?:orientador|assinatura|banca examinadora|agradeço|dedico este|proibida a reprodução)/iu.test(original))continue;
+   if(/^(?:universidade|university of|programa de p[oó]s[- ]gradua[cç][aã]o|disserta[cç][aã]o apresentada|thesis submitted|d[eé]partement de|departamento de|[Oo]rientadora?\s*:|[Aa]dvisor\s*:)\b/iu.test(original))continue;
    const role=rhetorical(original,section);
    const polished=opts.polish?polishExtract(original,lang):original;
    const text=polished===original||safeAlternative(original,polished)?polished:original;

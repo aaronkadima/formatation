@@ -18,6 +18,8 @@ const freshArticle=()=>({raw:'',filename:'',note:'O texto é processado neste di
 let paperState=freshArticle();
 const paperButton=(text,cmd,style='',extra='')=>`<button type="button" data-art="${cmd}" class="${style}" ${extra}>${text}</button>`;
 const formatCount=n=>n.toLocaleString('pt-BR');
+const counted=(n,singular,plural=singular+'s')=>formatCount(n)+' '+(n===1?singular:plural);
+const checkCount=n=>counted(n,'ponto')+' de conferência';
 const progressArticle=s=>{if($('#art-error'))$('#art-error').textContent=s;else notice(s)};
 function articleStart(){
  const st=paperState,opt0=st.opts;
@@ -52,7 +54,7 @@ function articleDraft(){
  <nav class="navsec" aria-label="Seções do artigo">${articleKeys.map(key=>paperButton(esc(r.names[key]),'section:'+key,(key===k?'chosen ':'')+(r.output[key]?'':'emptysec'),'aria-pressed="'+(key===k)+'"')).join('')}</nav>
  <div class="workgrid"><section class="panel"><div class="pad stack">
  <label>Título do artigo<textarea rows="2" id="art-title-final" maxlength="280" class="article-title" spellcheck="false">${esc(r.title)}</textarea></label>
- <div class="formline"><h2 class="subhead">${esc(r.names[k])}</h2><span class="smallprint" id="art-count">${words(r.output[k])} palavras</span></div>
+ <div class="formline"><h2 class="subhead">${esc(r.names[k])}</h2><span class="smallprint" id="art-count">${counted(words(r.output[k]),'palavra')}</span></div>
  <textarea id="art-body" lang="${s.opts.lang==='pt'?'pt-BR':'en'}" spellcheck="false" maxlength="80000" aria-label="Texto da seção" placeholder="Não há material suficiente nesta seção. Adicione evidências da dissertação ou redija o trecho após conferir a fonte.">${esc(r.output[k])}</textarea>
  ${k==='abstract'?'<label>Palavras-chave<input id="art-key" maxlength="480" value="'+esc(r.keywords)+'"></label>':''}
  </div><div class="formline artfoot">${paperButton('Desfazer','undo','small','id="art-undo" '+(s.undo.length?'':'disabled'))}${paperButton('Ler artigo inteiro','read','link')}${k==='references'?paperButton('Conferir referências','refs'):paperButton('Reescrita e tradução','ai','soft')}</div></section>
@@ -63,7 +65,7 @@ function articleDraft(){
 function articleStatus(){
  const s=paperState,r=s.result;
  const count=articleKeys.filter(k=>k!=='references').reduce((n,k)=>n+words(r.output[k]),0);
- return formatCount(count)+' palavras sem referências · '+articleKeys.filter(k=>r.output[k].trim()).length+' de 7 seções preenchidas';
+ return counted(count,'palavra')+' sem referências · '+articleKeys.filter(k=>r.output[k].trim()).length+' de 7 seções preenchidas';
 }
 function positionLabel(x){return [x.page?'Pág. '+x.page:'','Linha '+x.line,x.chapter].filter(Boolean).join(' · ')}
 let articleSuggestions=[];
@@ -76,10 +78,10 @@ function articleSidebar(){
  }
  if(s.tab==='review'){
    articleSuggestions=k==='references'?[]:reviewSection(body,s.opts.lang,s.opts.area,data.rules);
-   return `<div class="artitem"><b>${articleSuggestions.length} sugestões</b><p class="smallprint">${k==='references'?'Verifique cada chamada no original.':'Verificações locais de gramática, estilo, terminologia e contexto. Avalie cada mudança.'}</p></div><div class="artlist">${articleSuggestions.slice(0,80).map((h,i)=>`<div class="artitem c${h.cat}"><span class="category">${esc(h.title)}</span><p>${h.to?'<del>'+esc(h.from)+'</del><ins>'+esc(h.to)+'</ins>':esc(h.from)}</p><p class="smallprint">${esc(h.why)}</p><div class="row">${paperButton('Localizar','locate:'+i,'small')}${h.to?paperButton('Aplicar','apply:'+i,'primary small'):''}</div></div>`).join('')||'<div class="artitem">Sem outros padrões identificados nesta seção. Faça também a leitura técnica.</div>'}</div>`;
+   return `<div class="artitem"><b>${counted(articleSuggestions.length,'sugestão','sugestões')}</b><p class="smallprint">${k==='references'?'Verifique cada chamada no original.':'Verificações locais de gramática, estilo, terminologia e contexto. Avalie cada mudança.'}</p></div><div class="artlist">${articleSuggestions.slice(0,80).map((h,i)=>`<div class="artitem c${h.cat}"><span class="category">${esc(h.title)}</span><p>${h.to?'<del>'+esc(h.from)+'</del><ins>'+esc(h.to)+'</ins>':esc(h.from)}</p><p class="smallprint">${esc(h.why)}</p><div class="row">${paperButton('Localizar','locate:'+i,'small')}${h.to?paperButton('Aplicar','apply:'+i,'primary small'):''}</div></div>`).join('')||'<div class="artitem">Sem outros padrões identificados nesta seção. Faça também a leitura técnica.</div>'}</div>`;
  }
  const status=articleSummary(s);
- return `<div class="artitem"><b>${status.warnings.length} pontos de conferência</b><p class="smallprint">Resumo · ${words(r.output.abstract)} palavras<br>Referências associadas · ${status.linked.used.length} de ${r.src.refs.length}</p></div><div class="artlist">${status.warnings.map(w=>'<div class="artitem">'+esc(w)+'</div>').join('')}<div class="artitem">Confira autoria, tabelas, medidas, referências e as exigências da revista. Declare a origem na dissertação quando aplicável.</div></div><div class="artfoot">${paperButton('Baixar mapa das fontes','map','soft')}</div>`;
+ return `<div class="artitem"><b>${checkCount(status.warnings.length)}</b><p class="smallprint">Resumo · ${counted(words(r.output.abstract),'palavra')}<br>Referências associadas · ${status.linked.used.length} de ${r.src.refs.length}</p></div><div class="artlist">${status.warnings.map(w=>'<div class="artitem">'+esc(w)+'</div>').join('')}<div class="artitem">Confira autoria, tabelas, medidas, referências e as exigências da revista. Declare a origem na dissertação quando aplicável.</div></div><div class="artfoot">${paperButton('Baixar mapa das fontes','map','soft')}</div>`;
 }
 function articleView(){return paperState.result&&paperState.step==='draft'?articleDraft():articleStart()}
 const articleDimension=()=>{const s=paperState;return {raw:s.raw,filename:s.filename,note:s.note,opts:{...s.opts}}};
@@ -98,7 +100,7 @@ function runArticle(){
 function articleRefresh(){
  if(view!=='article'||!$('#art-side'))return;
  const s=paperState;
- $('#art-side').innerHTML=articleSidebar();$('#art-count').textContent=words(s.result.output[s.section])+' palavras';
+ $('#art-side').innerHTML=articleSidebar();$('#art-count').textContent=counted(words(s.result.output[s.section]),'palavra');
  $('#art-stat').textContent=articleStatus();$('#art-undo').disabled=!s.undo.length;
 }
 function setArticleSection(body){
