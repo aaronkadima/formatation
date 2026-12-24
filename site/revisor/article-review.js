@@ -92,7 +92,7 @@ function articleConsistency(a,lang){
 }
 function articleSummary(state){
  const a=state.result,o=a.output,body=articleKeys.filter(k=>k!=='references').map(k=>o[k]).join('\n');
- const warnings=[...a.warnings,...articleConsistency(a,state.opts.lang)];
+ const warnings=[...a.warnings,...articleConsistency(a,state.opts.lang),...passageWarnings(a),...layoutMedia(state).warnings,...(state.draftSource?.notes||[])];
  for(const k of articleKeys)if(!o[k].trim())warnings.push(a.names[k]+' sem evidência selecionada. Confira a fonte.');
  const linked=citedEntries(body,a.src.refs);
  if(linked.ambiguous.length)warnings.push('Mais de uma referência corresponde a '+linked.ambiguous.join(', ')+'. Verifique autores e sufixos de ano.');
@@ -102,7 +102,6 @@ function articleSummary(state){
  if(words(o.abstract)>250)warnings.push('Resumo com mais de 250 palavras. Confira o limite da revista.');
  const altered=articleKeys.filter(k=>k!=='references'&&JSON.stringify(scientificFacts(a.initial[k]))!==JSON.stringify(scientificFacts(o[k])));
  if(altered.length)warnings.push('Confira as alterações de números, siglas ou citações '+(altered.length===1?'na seção ':'nas seções ')+altered.map(k=>'“'+a.names[k]+'”').join(', ')+'.');
- if(/(?:figura|table|figure|tabela|quadro)\s+\d/i.test(body))warnings.push('O texto menciona ilustrações ou tabelas. Confira-as e insira-as separadamente.');
  return {warnings:[...new Set(warnings)],count:words(body),linked};
 }
 function articleText(state){
@@ -111,17 +110,21 @@ function articleText(state){
 }
 function articleMap(state){
  const r=state.result;
- return ['FORMATATION · Mapa de fontes do rascunho',r.title,'Fonte local · '+(state.filename||'Texto colado'),'As linhas referem-se à extração original. Alterações posteriores precisam de nova conferência.',...articleKeys.flatMap(k=>['\n'+r.names[k].toLocaleUpperCase('pt-BR')+(r.output[k]!==r.initial[k]?' · editada':''),...r.picks[k].map(x=>[x.page?'p. '+x.page:'','linha '+x.line,x.chapter,x.original||x.text].filter(Boolean).join(' · '))]),'\nPENDÊNCIAS',...articleSummary(state).warnings].join('\n');
+ return ['FORMATATION · Mapa de fontes do rascunho',r.title,'Fonte local · '+(state.filename||'Texto colado'),'As linhas referem-se à extração original. Alterações posteriores precisam de nova conferência.',...articleKeys.flatMap(k=>['\n'+r.names[k].toLocaleUpperCase('pt-BR')+(r.output[k]!==r.initial[k]?' · editada':''),...r.picks[k].map(x=>[x.page?'p. '+x.page+(x.pageEnd?'–'+x.pageEnd:''):'','linha '+x.line+(x.endLine>x.line?'–'+x.endLine:''),x.chapter,x.original||x.text].filter(Boolean).join(' · '))]),'\nFIGURAS E TABELAS',...layoutMedia(state).positions.map(({a,k,i})=>[r.names[k],'parágrafo '+(i+1),a.page?'PDF p. '+a.page:'linha '+a.line,mediaName(a),a.note].filter(Boolean).join(' · ')),'\nPENDÊNCIAS',...articleSummary(state).warnings].join('\n');
 }
 function articleDocx(state){
  const a=state.result;
  const safe=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
  const paragraph=(v,style='Normal')=>`<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t xml:space="preserve">${safe(v)}</w:t></w:r></w:p>`;
- let body=paragraph(a.title,'Title');
+ const visuals=mediaDocx(),layout=layoutMedia(state);
+ let body=a.title?paragraph(a.title,'Title'):'';
  for(const k of articleKeys){
   if(a.output[k].trim()){
    body+=paragraph(a.names[k],'Heading1');
-   for(const block of a.output[k].split(/\n+/))if(block.trim())body+=paragraph(block.trim(),k==='references'?'Reference':'Normal');
+   for(const [i,block] of layout.blocks[k].entries()){
+    body+=paragraph(block,k==='references'?'Reference':'Normal');
+    for(const p of layout.positions)if(p.k===k&&p.i===i)body+=visuals.element(p.a);
+   }
   }
   if(k==='abstract'&&a.keywords)body+=paragraph((state.opts.lang==='pt'?'Palavras-chave: ':'Keywords: ')+a.keywords,'Keywords');
  }
@@ -129,9 +132,11 @@ function articleDocx(state){
  const rel=(target,role)=>decl+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+role+'" Target="'+target+'"/></Relationships>';
  const style=(code,name,pt,format,p)=>`<w:style w:type="paragraph" w:styleId="${code}"><w:name w:val="${name}"/><w:pPr>${p}<w:spacing w:after="140" w:line="320" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>${format}<w:sz w:val="${pt*2}"/><w:lang w:val="${state.opts.lang==='pt'?'pt-BR':'en-US'}"/></w:rPr></w:style>`;
  return zip({
-  '[Content_Types].xml':decl+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
-  '_rels/.rels':rel('word/document.xml','officeDocument'),'word/_rels/document.xml.rels':rel('styles.xml','styles'),
+  ...visuals.files,
+  '[Content_Types].xml':decl+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
+  '_rels/.rels':rel('word/document.xml','officeDocument'),'word/_rels/document.xml.rels':rel('styles.xml','styles').replace('</Relationships>',()=>visuals.links.join('')+'</Relationships>'),
   'word/styles.xml':decl+'<w:styles xmlns:w="'+ns+'">'+style('Normal','Normal',12,'','')+style('Title','Title',17,'<w:b/>','<w:keepNext/>')+style('Heading1','heading 1',14,'<w:b/>','<w:keepNext/><w:outlineLvl w:val="0"/>')+style('Keywords','Keywords',11,'<w:i/>','')+style('Reference','Reference',11,'','<w:ind w:left="400" w:hanging="400"/>')+'</w:styles>',
   'word/document.xml':decl+'<w:document xmlns:w="'+ns+'"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1320" w:bottom="1320" w:left="1440" w:right="1440" w:header="700" w:footer="700" w:gutter="0"/></w:sectPr></w:body></w:document>'
  });
 }
+

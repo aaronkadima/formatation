@@ -5,7 +5,7 @@ function zip(files) {
  const wr=(dv,i,n)=>dv.setUint32(i,n,true),s=(dv,i,n)=>dv.setUint16(i,n,true);
  let count=0;
  for(const [path,data] of Object.entries(files)){
-   const name=utf(path),b=utf(data);let crc=-1;
+   const name=utf(path),b=data instanceof Uint8Array?data:utf(data);let crc=-1;
    for(const v of b){crc^=v;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
    crc=(~crc)>>>0;
    let a=new Uint8Array(30),d=new DataView(a.buffer);

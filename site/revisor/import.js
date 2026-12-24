@@ -17,56 +17,150 @@ async function expandArticleData(bytes,method,max){
  }
  return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
-async function readDocumentXml(bytes){
+async function docxParts(bytes){
  const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  const u16=i=>dv.getUint16(i,true),u32=i=>dv.getUint32(i,true);
  let e=bytes.length-22;
  for(;e>=Math.max(0,bytes.length-65557);e--)if(u32(e)===0x06054b50&&e+22+u16(e+20)===bytes.length)break;
  if(e<0||u32(e)!==0x06054b50||u16(e+10)>8000)throw Error('Forneça um DOCX válido, desprotegido e sem macros.');
- const count=u16(e+10),decoder=new TextDecoder('utf-8',{fatal:true});
- let cursor=u32(e+16),xml;
+ const count=u16(e+10),decoder=new TextDecoder('utf-8',{fatal:true}),entries=new Map();
+ let cursor=u32(e+16),total=0;
  for(let i=0;i<count;i++){
   if(cursor+46>e||u32(cursor)!==0x02014b50)throw Error('Índice do DOCX inválido.');
   const name=decoder.decode(bytes.subarray(cursor+46,cursor+46+u16(cursor+28)));
   if(/vbaProject\.bin$/i.test(name))throw Error('Remova as macros e salve como DOCX.');
-  if(name==='word/document.xml'){
-   const start=u32(cursor+42),size=u32(cursor+24),packed=u32(cursor+20),method=u16(cursor+10);
-   if(xml||size>24000000||start+30>=e||u32(start)!==0x04034b50||(u16(cursor+8)&1)||![0,8].includes(method))throw Error('Documento inválido, protegido ou muito extenso.');
-   const p=start+30+u16(start+26)+u16(start+28);
-   if(p+packed>e)throw Error('O DOCX está incompleto.');
-   const fragment=bytes.subarray(p,p+packed);
-   const data=method===8?await expandArticleData(fragment,'deflate-raw',24000000):fragment;
-   let crc=-1;
-   for(const b of data){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
-   if(data.length!==size||((~crc)>>>0)!==u32(cursor+16))throw Error('O conteúdo do DOCX está danificado.');
-   xml=decoder.decode(data);
-  }
+  if(entries.has(name))throw Error('O DOCX contém partes duplicadas.');
+  entries.set(name,cursor);
   cursor+=46+u16(cursor+28)+u16(cursor+30)+u16(cursor+32);
  }
- if(!xml||/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error('Não foi possível ler o corpo principal do DOCX.');
- return xml;
+ async function part(name){
+  const pos=entries.get(name);if(pos===undefined)return null;
+  const start=u32(pos+42),size=u32(pos+24),packed=u32(pos+20),method=u16(pos+10);
+  total+=size;
+  if(size>24000000||total>80000000||start+30>=e||u32(start)!==0x04034b50||(u16(pos+8)&1)||![0,8].includes(method))throw Error('Parte inválida ou muito extensa.');
+  const p=start+30+u16(start+26)+u16(start+28);
+  if(p+packed>e)throw Error('O DOCX está incompleto.');
+  const chunk=bytes.subarray(p,p+packed);
+  const data=method===8?await expandArticleData(chunk,'deflate-raw',size):chunk;
+  let crc=-1;
+  for(const b of data){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
+  if(data.length!==size||((~crc)>>>0)!==u32(pos+16))throw Error('Parte do DOCX danificada.');
+  return data;
+ }
+ async function readXML(name){
+  const data=await part(name);if(!data)return null;
+  const xml=decoder.decode(data);
+  if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error('Formato XML incompatível.');
+  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  if(doc.querySelector('parsererror'))throw Error('O DOCX contém XML malformado.');
+  return doc;
+ }
+ return {part,readXML};
+}
+const descendants=(el,local)=>Array.from(el.getElementsByTagNameNS('*',local));
+const attrLocal=(el,key)=>el&&Array.from(el.attributes).find(v=>v.localName===key)?.value;
+const oneTag=(el,key)=>el.getElementsByTagNameNS('*',key)[0];
+function wordScript(n){
+ const t=n.textContent;
+ const run=n.parentNode?.localName==='r'?n.parentNode:null;
+ const align=run&&attrLocal(oneTag(run,'vertAlign'),'val');
+ const abc=align==='superscript'?'⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾':align==='subscript'?'₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎':'';
+ return abc?t.replace(/[\d+=()-]/g,v=>abc['0123456789+-=()'.indexOf(v)]):t;
+}
+function wordTable(node){
+ if(['tbl','drawing','object','pict','oMath','sym','txbxContent','altChunk','del','moveFrom','fldSimple'].some(x=>oneTag(node,x)))return;
+ const rows=[];
+ for(const tr of descendants(node,'tr')){
+  if(oneTag(tr,'gridBefore')||oneTag(tr,'gridAfter'))return;
+  const row=[];
+  for(const cell of descendants(tr,'tc')){
+   const span=Number(attrLocal(oneTag(cell,'gridSpan'),'val')||1),mergeTag=oneTag(cell,'vMerge');
+   const merge=mergeTag?(attrLocal(mergeTag,'val')||'continue'):'';
+   if(!Number.isInteger(span)||span<1||span>48||!['','restart','continue'].includes(merge))return;
+   const text=descendants(cell,'p').map(p=>{
+    let line='';
+    for(const v of p.getElementsByTagName('*')){
+     if(v.localName==='t')line+=wordScript(v);
+     if(v.localName==='br')line+='\n';
+     if(v.localName==='tab')line+='\t';
+    }
+    return line;
+   }).join('\n');
+   if(text.length>32000)return;
+   row.push({text,span,merge});
+  }
+  if(!row.length||row.length>48||rows.length===600)return;
+  rows.push(row);
+ }
+ if(!rows.length||new Set(rows.map(row=>row.reduce((n,c)=>n+c.span,0))).size!==1)return;
+ return {kind:'table',rows};
+}
+async function wordImage(node,rels,parts){
+ const refs=descendants(node,'blip'),item=refs[0]||oneTag(node,'imagedata');
+ const ref=attrLocal(item,'embed')||attrLocal(item,'id'),target=rels.get(ref);
+ if(!target||refs.length>1||oneTag(node,'grpSp')||oneTag(node,'txbxContent')||oneTag(node,'chart'))return;
+ const crop=oneTag(node,'srcRect');
+ if(crop&&Array.from(crop.attributes).some(a=>Number(a.value)))return;
+ if(descendants(node,'xfrm').some(x=>Number(attrLocal(x,'rot'))||attrLocal(x,'flipH')||attrLocal(x,'flipV')))return;
+ const bytes=await parts.part(target);if(!bytes)return;
+ const ext=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71?'png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'jpeg':'';
+ if(!ext)return;
+ const dim=oneTag(node,'extent')||oneTag(node,'ext');
+ const w=Number(attrLocal(dim,'cx')),h=Number(attrLocal(dim,'cy'));
+ let width,height;
+ if(w>0&&h>0){width=1000*w/Math.max(w,h);height=1000*h/Math.max(w,h)}
+ else{
+  const b=await createImageBitmap(new Blob([bytes],{type:'image/'+ext}));
+  width=b.width;height=b.height;b.close();
+ }
+ if(!width||!height)return;
+ return {kind:'figure',data:encodeAsset(bytes),ext,width,height};
 }
 async function docxText(bytes){
- const xml=await readDocumentXml(bytes);
- const doc=new DOMParser().parseFromString(xml,'application/xml');
- if(doc.querySelector('parsererror'))throw Error('O arquivo DOCX está malformado.');
- const result=[],skip=new Set(['del','moveFrom','txbxContent','tbl','drawing','object','pict','oMath','oMathPara']);
- let skipped=0;
- function walk(n,row,depth=0){
+ const parts=await docxParts(bytes),doc=await parts.readXML('word/document.xml');
+ if(!doc)throw Error('Não foi possível ler o corpo principal do DOCX.');
+ const result=[],events=[],notes=[],rels=new Map();
+ const rel=await parts.readXML('word/_rels/document.xml.rels');
+ if(rel)for(const r of descendants(rel,'Relationship')){
+  if(!r.getAttribute('Type')?.endsWith('/image')||r.getAttribute('TargetMode')==='External')continue;
+  const target=(r.getAttribute('Target')||'').replace(/^\/word\//,'');
+  if(/^media\/[^/\\:]+$/i.test(target))rels.set(r.getAttribute('Id'),'word/'+target);
+ }
+ let missing=0,skipped=0,mediaSize=0;
+ const skip=new Set(['del','moveFrom','txbxContent','object','oMath','oMathPara','Fallback','instrText']);
+ const walk=(n,row,depth=0)=>{
   if(depth>80)throw Error('Documento excessivamente complexo. Cole o texto.');
-  if(skip.has(n.localName)){skipped++;return}
-  if(n.localName==='p'){
-   const line=[];
-   for(const child of n.children)walk(child,line,depth+1);
-   const text=line.join('').trim();if(text)result.push(text);
+  const tag=n.localName;
+  if(skip.has(tag)){
+   if(!['del','instrText','moveFrom','Fallback'].includes(tag)){skipped++;if(row)row.incomplete=true}
    return;
   }
-  if(n.localName==='t'&&row){row.push(n.textContent);return}
-  if(row&&['tab','br','cr'].includes(n.localName)){row.push(' ');return}
-  for(const c of n.children)walk(c,row,depth+1)
- }
+  if(tag==='tbl'||tag==='drawing'||tag==='pict'){
+   events.push({line:result.length+1,node:n,table:tag==='tbl'});return;
+  }
+  if(tag==='p'){
+   const line=[];
+   for(const child of n.children)walk(child,line,depth+1);
+   if(line.incomplete){events.push({line:result.length+1});return}
+   const text=line.join('').trim();if(text){result.push(text);events.push({line:result.length,text,label:mediaCaption(text)})}
+   return;
+  }
+  if(tag==='t'&&row){row.push(wordScript(n));return}
+  if(row&&['tab','br','cr'].includes(tag)){row.push(' ');return}
+  for(const c of n.children)walk(c,row,depth+1);
+ };
  walk(doc.documentElement,null);
- return {text:checkSource(result.join('\n')),note:'DOCX · Texto principal da versão atual. Confira equações, notas, objetos e tabelas no original.'+(skipped?' Elementos omitidos: '+skipped+'.':'')};
+ let count=0;
+ for(const event of events)if(event.node){
+  let asset;
+  if(count<450)try{asset=event.table?wordTable(event.node):await wordImage(event.node,rels,parts)}catch{}
+  if(asset&&asset.data&&mediaSize+asset.data.length>64000000)asset=null;
+  if(asset){mediaSize+=asset.data?.length||0;event.asset=asset;count++}else missing++;
+ }
+ if(missing)notes.push('Elementos não importados do Word devido a formato, recorte, tamanho ou estrutura complexa · '+missing+'. Confira o original ou use o recorte do PDF.');
+ if(skipped)notes.push('Os parágrafos com equações ou objetos incompatíveis foram omitidos. Confira o original. Ocorrências · '+skipped+'.');
+ const {media}=matchSourceMedia(events,notes);
+ return {text:checkSource(result.join('\n')),media,notes,note:'DOCX · '+count+' elementos disponíveis. Confira as legendas, as unidades e os símbolos no original. '+notes.join(' ')};
 }
 let articlePdfLib;
 async function pdfLib(){
@@ -117,15 +211,15 @@ async function pdfSource(bytes,progress){
     const flush=()=>{if(buf.trim())lines.push(buf.trim());buf=''};
     for(const [j,t] of pg.entries()){
      if(/^\d{1,4}$/.test(t)||((j<=1||j>=pg.length-2)&&t.length<110&&(repeats.get(t.replace(/\d+/g,'#'))||0)>=Math.max(4,pages.length*.4)))continue;
-     if(articleHeading(t)||/^(?:palavras.chave|key\s*words)\s*[:–-]/iu.test(t)){flush();lines.push(t);continue}
+     if(articleHeading(t)||mediaCaption(t)||/^(?:palavras.chave|key\s*words)\s*[:–-]/iu.test(t)){flush();lines.push(t);continue}
      if(buf&&(/[.!?:]$/.test(buf)&&/^[“"[\d\p{Lu}]/u.test(t)||/^\[\d+\]\s/.test(t)))flush();
-     if(buf.endsWith('-')&&/^\p{Ll}/u.test(t))buf=buf.slice(0,-1)+t;
+     if(buf.endsWith('-')&&/^\p{Ll}/u.test(t))buf+=t;
      else buf+=(buf?' ':'')+t;
      if(buf.length>1800)flush();
     }
     flush();return '[[página '+(i+1)+']]\n'+lines.join('\n');
   }).join('\n');
-  return {text:checkSource(text),note:'PDF · '+pages.length+' páginas. '+(empty?empty+' sem texto. ':'')+'Confira colunas, símbolos, hifenização e tabelas no original. Sem OCR.'};
+  return {text:checkSource(text),pages:pdf.numPages,note:'PDF · '+pages.length+' páginas. '+(empty?empty+' sem texto. ':'')+'Confira colunas, símbolos, hifenização e tabelas no original. Sem OCR.'};
  }catch(e){if(e.name==='PasswordException')throw Error('O PDF está protegido. Use uma cópia autorizada sem senha.');throw e}
  finally{await task.destroy().catch(()=>{})}
 }
@@ -134,7 +228,7 @@ async function readArticleFile(file,progress){
  if(!file.size||file.size>50*1024*1024)throw Error('Selecione um arquivo de até 50 MB.');
  const bytes=new Uint8Array(await file.arrayBuffer());
  if(ext==='docx')return docxText(bytes);
- if(ext==='pdf')return pdfSource(bytes,progress);
+ if(ext==='pdf'){const info=await pdfSource(bytes,progress);return {...info,file}}
  if(['txt','md'].includes(ext)){
   return {text:checkSource(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),note:'Texto local · As origens indicam linhas no texto importado.'};
  }

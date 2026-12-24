@@ -15,7 +15,7 @@ function test(){
  ok(articleKeys.every(k=>out[k].length),'estrutura completa');
  ok(r.title.startsWith('Resistência à punção'),'título do documento');
  ok(r.keywords.includes('lajes lisas'),'descritores do trabalho');
- ok(out.abstract.startsWith('Este estudo teve por objetivo'),'objetivo adaptado');
+ ok(out.abstract.startsWith('O objetivo desta dissertação foi'),'objetivo fiel à fonte');
  ok(out.intro.includes('escassos'),'lacuna');
  ok(out.methods.includes('120 mm')&&out.methods.includes('35 MPa'),'medidas');
  ok(out.results.includes('180 kN')&&out.results.includes('207 kN')&&out.results.includes('15%'),'resultados');
@@ -73,7 +73,7 @@ References
 Santos, A. (2021). Example reference.
 [2] Technical note. Example only.`,{lang:'en'});
  ok(articleKeys.every(k=>en.result.output[k].length),'estrutura inglesa');
- ok(en.result.output.intro.includes('This study aimed to assess the influence'),'objetivo inglês');
+ ok(en.result.output.intro.includes('The objective of this dissertation was to assess the influence'),'objetivo inglês');
  ok(articleSummary(en).linked.used.length===2,'bibliografia inglesa');
  ok(en.result.names.results==='Results'&&en.result.output.methods.includes('35.8 MPa'),'idioma e decimal');
  ok(articleText(en).includes('Materials and methods'),'exportação inglesa');
@@ -112,6 +112,64 @@ Santos, A. (2021). Example reference.
  const longText='Resultados\n'+Array.from({length:4000},(_,i)=>'A carga normalizada na série experimental foi medida na posição '+(i+1)+' mm.').join('\n');
  const long=newPaper(longText);
  ok(long.result.src.rows.length===4000&&long.result.picks.results.length<85,'capítulo extenso');
+ const lines=`[[página 7]]
+1 Introdução
+Entretanto, isso pode ter efeitos ainda não avaliados.
+A distribuição dos conectores interfere no mecanismo de ruptura. Essa distribuição foi avaliada em seis lajes.
+2 Métodos
+realizados em laboratório.
+A instrumentação foi instalada antes do primeiro ensaio.
+3 Resultados
+que não foram avaliadas nesta série.
+A carga máxima de ruptura foi de
+[[página 8]]
+207 kN na série ensaiada. Essa medida foi confirmada pelo registro independente.
+4 Discussão
+Portanto, os resultados indicam um efeito.
+O número de ensaios limita a interpretação dos resultados.
+5 Conclusões
+Essa relação deve ser extrapolada.`;
+ const flow=newPaper(lines,{focus:'sem-correspondência',polish:true});
+ const a=flow.result;
+ ok(a.output.intro.startsWith('A distribuição')&&a.output.intro.includes('Essa distribuição'),'antecedente preservado');
+ ok(!a.output.intro.includes('Entretanto'),'conector inicial omitido');
+ ok(a.output.methods==='A instrumentação foi instalada antes do primeiro ensaio.','fragmento no início');
+ ok(a.output.results==='A carga máxima de ruptura foi de 207 kN na série ensaiada. Essa medida foi confirmada pelo registro independente.','continuidade através da página');
+ ok(a.picks.results[0].page===7&&a.picks.results[0].pageEnd===8,'páginas de origem');
+ ok(a.output.discussion.startsWith('O número de ensaios'),'sem conclusão inventada');
+ ok(!a.output.conclusion,'sem completar a lacuna');
+ ok(a.title===''&&a.keywords==='','sem metadados criados pelo recorte');
+ ok(!a.output.abstract.includes('Portanto')&&!a.output.abstract.includes('Esse'),'resumo autônomo');
+ ok(transitionView({...flow,section:'results'}).includes('instrumentação'),'conferência de transição');
+ ok(passageWarnings(a).some(t=>t.includes('antecedente')),'aviso no painel');
+ const english=newPaper('Introduction\nThese changes were confirmed by another experiment.\nThe specimens were tested with flat plates.\nResults\nThe ultimate load increased by 20%. This increase was limited to the experimental group.\nDiscussion\nHowever, more studies are needed.\nThe sample size limits the comparison.',{lang:'en'});
+ ok(!english.result.output.intro.includes('These changes')&&!english.result.output.discussion.includes('However'),'retomadas em inglês');
+ ok(english.result.output.results.includes('20%. This increase'),'continuação em inglês');
+ const broken=newPaper('Métodos\nForam registradas todas as medidas de\nResultados\nA condição de carga foi alterada em todos os ensaios.');
+ ok(!broken.result.output.methods&&broken.result.output.results.startsWith('A condição'),'sem fusão entre capítulos');
+ const dataOnly=newPaper('Resultados\nA carga permaneceu em 35 kN.\nO ensaio terminou sem');
+ ok(!dataOnly.result.output.results.includes('terminou'),'fim incompleto');
+ ok(Object.values(a.picks).flat().every(x=>lines.replace('[[página 8]]','').replace(/\s+/g,' ').includes(x.original||x.text)),'todas as passagens estão no original');
+ const abstractOnly=newPaper('Resumo\nO trabalho investiga o comportamento de lajes lisas. Os resultados mostraram ganho de 12%.\nIntrodução\nA punção é uma falha localizada em lajes.');
+ ok(abstractOnly.result.output.abstract.startsWith('O trabalho')&&!abstractOnly.result.output.results,'não transportar resumo para corpo');
+ const mentioned=newPaper('Resultados\nAs cargas máximas da série foram registradas na Tabela 1.\nTabela 1 – Cargas por série\n| Série | Carga |\n| --- | --- |\n| S1 | 207 kN |\nFonte: dados do ensaio.');
+ const table=pipeTableMedia(mentioned.raw);
+ mentioned.media=table;
+ ok(table.length===1&&table[0].rows[1][1].text==='207 kN','tabela Markdown preservada');
+ ok(table[0].note==='Fonte: dados do ensaio.','nota sem acréscimos');
+ ok(layoutMedia(mentioned).positions[0].k==='results','tabela na seção citada');
+ ok(articleMap(mentioned).includes('Tabela 1 – Cargas por série'),'mapa inclui tabela');
+ ok(!mentioned.result.output.results.includes('Cargas por série'),'legenda fora da prosa');
+ ok(layoutMedia({...mentioned,media:[...table,...table]}).positions.length===0,'legendas ambíguas');
+ ok(layoutMedia({...mentioned,media:[]}).warnings.some(t=>t.includes('Tabela 1')),'aviso para elemento ausente');
+ ok(layoutMedia({...mentioned,media:[{...table[0],hidden:true}]}).positions.length===0,'remoção persistente');
+ ok(layoutMedia({...mentioned,media:[{...table[0],pin:{k:'results',i:0,anchor:'Parágrafo trocado.'}}]}).positions.length===0,'não deslocar após edição');
+ ok(mediaCalls('As Figuras 1, 2 e 3 e a Tabela 4 mostram o esquema.').map(x=>x.key).join(',')==='f-1,f-2,f-3,t-4','chamadas múltiplas');
+ ok(mediaCalls('Figs. 2.1 and 2.2. Table 3.').map(x=>x.key).join(',')==='f-2.1,f-2.2,t-3','chamadas por capítulo');
+ ok(readSavedMedia(table)[0].rows[1][1].text==='207 kN','tabela no projeto');
+ throws(()=>readSavedMedia([{...table[0],data:'<html>',ext:'jpeg',height:1,width:1}]));
+ ok(articleDocx(mentioned).size>2000&&readingView(mentioned).includes('<table>'),'tabela na leitura e na exportação');
+
  console.log(count,'verificações de artigo passaram.');
 }
 for(const file of ['index.html','revisor-offline.html']){

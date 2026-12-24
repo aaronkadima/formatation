@@ -129,7 +129,8 @@ function articleSource(raw,opts){
  let section='',page=0,order=0,front=false,sectionLabel='',autoTitle='',abstractDisabled=false;
  const firstNumbered=lines.findIndex(l=>articleHeading(l.trim())==='intro');
  const lang=opts.lang;
- for(const [index,line] of lines.entries()){
+ for(let index=0;index<lines.length;index++){
+  const line=lines[index];
   let s=line.trim().replace(/^[*•▪]+\s+/,'').replace(/\s+/g,' ');
   if(!s)continue;
   const marker=s.match(/^\[\[página (\d+)\]\]$/i);if(marker){page=Number(marker[1]);continue}
@@ -146,9 +147,9 @@ function articleSource(raw,opts){
   if(/^(?:palavras[- ]?chave|key\s*words)\s*[:–-]/i.test(s)){
    keywords.push(...s.replace(/^[^:–]+[:–]\s*/,'').replace(/\.$/,'').split(/[;,]/).map(t=>t.trim()).filter(t=>t.length>=3&&t.length<70));continue;
   }
-  if(!section&&!autoTitle&&index<35&&s.length>=18&&s.length<=170&&!/[.!?]$/.test(s)&&!/(?:universidade|universit[yé]|faculdade|instituto|programa de|orientador|submitted to|apresentad[ao] |departamento|pós-graduação|mestre em|mestrado em|doutorado em|dissertação de)/i.test(s)&&words(s)>=5)autoTitle=s.replace(/^#+\s*/,'');
+  if(!section&&!autoTitle&&index<35&&(firstNumbered>index||/^#\s/.test(s)||lines.slice(index+1,index+8).some(x=>articleHeading(x.trim())==='abstract'))&&s.length>=18&&s.length<=170&&!/[.!?]$/.test(s)&&!/(?:universidade|universit[yé]|faculdade|instituto|programa de|orientador|submitted to|apresentad[ao] |departamento|pós-graduação|mestre em|mestrado em|doutorado em|dissertação de)/i.test(s)&&words(s)>=5)autoTitle=s.replace(/^#+\s*/,'');
   if(!section&&((firstNumbered>=0&&index<firstNumbered)||s.replace(/^#+\s*/,'')===autoTitle))continue;
-  const pos={line:index+1,page,chapter:sectionLabel};
+  const pos={line:index+1,endLine:index+1,page,chapter:sectionLabel,group:headings.length};
   if(section==='references'){
    if(refs.length>=3000)continue;
    const prev=refs.at(-1);
@@ -156,18 +157,22 @@ function articleSource(raw,opts){
    else refs.push({...pos,text:s.slice(0,1800)});
    continue;
   }
-  if(/^(?:fig(?:ur[ae])?\.?|table|tabela|quadro|gráfico|equação|equation)\s*\d+\s*[.:\-–—]|^(?:fonte|source|nota)\s*[:–]|^\||^\\(?:begin|end)|^doi\s*:/i.test(s))continue;
-  if(s.length<22||(!/[.!?]$/.test(s)&&s.length<100&&s===s.toUpperCase()))continue;
-  const sentences=splitSentences(s);
+  if(mediaCaption(s)||/^(?:equação|equation)\s*\d+\s*[.:\-–—]|^(?:fonte|source|nota)\s*[:–]|^\||^\\(?:begin|end)|^doi\s*:/i.test(s))continue;
+  if(!sentenceEnd(s)&&s===s.toUpperCase()&&s.length<100)continue;
+  const joined=wrappedLine(lines,index,s);
+  if(joined.pageEnd){pos.pageEnd=joined.pageEnd;page=joined.pageEnd}
+  pos.endLine=joined.end+1;index=joined.end;
+  const sentences=splitSentences(joined.text);
   for(const original of sentences){
    if(rows.length>=25000)throw Error('Mais de 25 mil frases. Selecione o recorte temático da dissertação.');
-   if(original.length<23||original.length>1300||!/[a-záéíóúçã]/i.test(original)||words(original)<5)continue;
+   if(!original.trim())continue;
    if(/(?:esta |desta |nesta |a presente |this )?(?:disserta[cç][aã]o|tese|thesis) (?:est[aá] (?:organizada|dividida)|is (?:organized|divided))|^(?:no |o |neste |in |the )?(?:cap[ií]tulo|chapter)\s+(?:\d+|[IVX]+)\b|(?:orientador|assinatura|banca examinadora|agradeço|dedico este|proibida a reprodução)/iu.test(original))continue;
    if(/^(?:universidade|university of|programa de p[oó]s[- ]gradua[cç][aã]o|disserta[cç][aã]o apresentada|thesis submitted|d[eé]partement de|departamento de|[Oo]rientadora?\s*:|[Aa]dvisor\s*:)\b/iu.test(original))continue;
    const role=rhetorical(original,section);
-   const polished=opts.polish?polishExtract(original,lang):original;
-   const text=polished===original||safeAlternative(original,polished)?polished:original;
-   rows.push({...pos,id:++order,role,section,original,text,len:words(text),tokens:[...new Set(aTokens(text))]});
+   const text=original;
+   const len=words(text),dependent=needsContext(text);
+   const eligible=len>=3&&original.length<=1800&&sentenceStart(original)&&sentenceEnd(original)&&!/\b(?:de|do|da|ao|para|com|em|and|the|of|with|by|from)\.$/iu.test(original);
+   rows.push({...pos,id:++order,role,section,original,text,eligible,dependent,len,tokens:[...new Set(aTokens(text))]});
   }
  }
  if(!rows.length)throw Error('Não encontrei parágrafos suficientes. Confira os títulos dos capítulos e a extração do arquivo.');
@@ -175,13 +180,10 @@ function articleSource(raw,opts){
 }
 function composeArticle(raw,opts){
  const src=articleSource(raw,opts);
- const {rows,refs,autoTitle}=src,focus=new Set(aTokens(opts.focus||'')),freq=new Map(),terms=new Map(),bins={};
+ const {rows,refs,autoTitle,keywords}=src,focus=new Set(aTokens(opts.focus||'')),freq=new Map();
  for(const r of rows){
   for(const term of r.tokens)freq.set(term,(freq.get(term)||0)+1);
-  for(const token of r.text.match(/[\p{L}][\p{L}-]{2,}/gu)||[]){const k=fold(token);if(!terms.has(k))terms.set(k,token)}
  }
- const rankedTerms=[...freq].filter(([k])=>k.length>3).sort((a,b)=>b[1]-a[1]);
- const keywords=src.keywords.length?src.keywords.slice(0,6):rankedTerms.slice(0,5).map(([k])=>terms.get(k));
  let focuses=0;
  for(const r of rows){
   const phrase=fold(r.text);
@@ -192,48 +194,21 @@ function composeArticle(raw,opts){
     (r.role==='results'&&/\d/.test(r.text)?4:0)+(r.role==='methods'&&cue.methods.test(phrase)?2:0)+
     (r.role==='discussion'&&cue.discussion.test(phrase)?2:0)+(r.section==='abstract'?-2:0)-
     (/^(?:ele|ela|isso|esses|nela|this|these|those|they|it)\s/i.test(r.text)?1:0)-
-    (/\b(?:figura|tabela|table|figure|quadro|equacao|equation)\s+\d/i.test(phrase)?4:0)-(r.len>65?4:0);
+    (mediaCalls(phrase).length?-4:0)-(r.len>65?4:0);
   const k=r.role==='background'&&opts.type==='review'?'results':['background','aim'].includes(r.role)?'intro':r.role;
-  (bins[k]??=[]).push(r);
+  r.bin=k;
  }
- const rank=(a,b)=>b.score-a.score||a.id-b.id;
- const output={},picks={},warnings=[];
+ const output={},picks={},warnings=[],units=makeUnits(rows);
  const budget=Math.max(450,Math.min(Number(opts.target)||1400,4500));
  let total=0;const seen=new Set();
  for(const [key,fraction] of Object.entries({intro:.19,methods:.21,results:.24,discussion:.17,conclusion:.08})){
-  let used=0,chosen=[],byParagraph=new Map();const limit=Math.round(budget*fraction);
-  const candidates=bins[key]||[];
-  const hasBodyAim=candidates.some(c=>c.role==='aim'&&c.section!=='abstract');
-  const pool=(candidates.some(c=>c.section!=='abstract')?candidates.filter(c=>c.section!=='abstract'||(c.role==='aim'&&!hasBodyAim)):candidates).sort(rank);
-  for(const r of pool){
-   if(used>=limit||chosen.length>=85)break;
-   if(used&&used+r.len>limit*1.15)continue;
-   if(key==='intro'&&r.role==='aim'&&chosen.some(c=>c.role==='aim'))continue;
-   if((byParagraph.get(r.line)||0)>=4&&pool.length>8)continue;
-   const tokenSet=new Set(r.tokens);
-   const str=fold(r.text).replace(/\s+/g,' ');
-   if(seen.has(str)||chosen.some(c=>c.tokens.length>4&&c.tokens.filter(k=>tokenSet.has(k)).length/Math.max(c.tokens.length,r.tokens.length)>.86&&JSON.stringify(scientificFacts(c.text))===JSON.stringify(scientificFacts(r.text))))continue;
-   seen.add(str);chosen.push(r);used+=r.len;byParagraph.set(r.line,(byParagraph.get(r.line)||0)+1);
-  }
-  chosen.sort((a,b)=>key==='intro'&&a.role!==b.role&&[a.role,b.role].includes('aim')?(a.role==='aim'?1:-1):a.id-b.id);
-  picks[key]=chosen;total+=used;
-  const paragraphs=[];
-  let current='';
-  for(const r of chosen){
-   if(current&&(words(current)+r.len>115||r.role==='aim')){paragraphs.push(current);current=''}
-   current+=(current?' ':'')+r.text;
-  }
-  if(current)paragraphs.push(current);
-  output[key]=paragraphs.join('\n\n');
+  const selected=selectPassages(units,key,Math.round(budget*fraction),seen);
+  picks[key]=selected;
+  total+=selected.reduce((sum,r)=>sum+r.len,0);
+  output[key]=passageText(selected);
  }
- const chosenAbstract=[],summarySet=new Set();let used=0;
- for(const role of ['aim','methods','results','conclusion']){
-  const pool=rows.filter(r=>r.role===role&&r.len<72&&!/\[[\d,– -]+\]|\b(?:figura|tabela|figure|table)\s+\d/i.test(r.text)).sort((a,b)=>Number(b.section==='abstract')-Number(a.section==='abstract')||rank(a,b));
-  const candidate=pool.find(r=>!summarySet.has(r.text)&&used+r.len<=245);
-  if(candidate){chosenAbstract.push(candidate);summarySet.add(candidate.text);used+=candidate.len}
- }
- if(!chosenAbstract.length)chosenAbstract.push(...rows.filter(r=>r.section==='abstract').slice(0,3));
- picks.abstract=chosenAbstract;output.abstract=chosenAbstract.map(r=>r.text).join(' ');
+ picks.abstract=abstractPassage(units,picks);
+ output.abstract=picks.abstract.map(r=>r.original).join(' ');
  const cite=citedEntries(Object.values(output).join('\n'),refs);
  picks.references=cite.used;output.references=cite.used.map(r=>r.text).join('\n');
  if(opts.type==='review'&&picks.results.some(x=>x.role==='background'))warnings.push('A síntese utiliza a revisão de literatura da fonte. Confira os critérios da busca e se os estudos citados foram incluídos.');
@@ -243,8 +218,6 @@ function composeArticle(raw,opts){
  if(focus.size&&!focuses)warnings.push('O recorte informado não apareceu no texto. Reveja os termos antes de usar o rascunho.');
  if(total<budget*.48)warnings.push('O texto disponível não sustentou toda a extensão escolhida. O rascunho ficou mais curto.');
  if(src.refs.length&&!cite.used.length)warnings.push('Não foi possível associar automaticamente as citações. Confira a bibliografia.');
- const keywordTitle=keywords.length>=2?keywords.slice(0,3).join(' · '):'';
- const title=opts.title||autoTitle||opts.focus||keywordTitle||'';
- if(!opts.title&&!autoTitle)warnings.push('Título provisório. Ajuste o recorte científico e a população ou o objeto estudado.');
+ const title=opts.title||autoTitle||'';
  return {output,picks,initial:{...output},warnings,title,keywords:keywords.join('; '),src,names:articleNames(opts.lang,opts.type)};
 }

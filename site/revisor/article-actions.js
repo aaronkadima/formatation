@@ -1,23 +1,37 @@
 function articleBackup(){
  const s=paperState,r=s.result;
- const record={type:'formatation-article-1',...s.base,title:r.title,keywords:r.keywords,output:r.output,
+ const record={type:'formatation-article-2',...s.base,media:s.media||[],notes:s.draftSource?.notes||[],title:r.title,keywords:r.keywords,output:r.output,
   origins:Object.fromEntries(articleKeys.map(k=>[k,r.picks[k].map(h=>[h.id||0,h.line])]))};
  save(JSON.stringify(record),'Formatation_Projeto_Artigo.json','application/json');s.changed=false;
 }
 function reopenArticle(obj){
  const e=()=>{throw Error('Projeto de artigo inválido ou incompatível.')};
- if(obj?.type!=='formatation-article-1'||typeof obj.raw!=='string')e();
+ if(!['formatation-article-1','formatation-article-2'].includes(obj?.type)||typeof obj.raw!=='string')e();
  const {opts:o}=obj;
  if(!o||!Number.isInteger(o.area)||!subjects[o.area]||!['pt','en'].includes(o.lang)||!['original','review'].includes(o.type)||![600,1000,1400,2200,3000,4500].includes(o.target))e();
  for(const [field,max] of [[o.title,240],[o.focus,160],[obj.filename,500],[obj.note,1000],[obj.title,280],[obj.keywords,480]]){
   if(typeof field!=='string'||field.length>max)e();
  }
- const s=freshArticle();s.raw=checkSource(obj.raw);s.opts={...o,polish:!!o.polish};s.filename=obj.filename;s.note=obj.note;
+ const s=freshArticle();s.raw=checkSource(obj.raw);s.opts={...o,polish:false};s.filename=obj.filename;s.note=obj.note;
  const r=composeArticle(s.raw,s.opts);
+ if(obj.type==='formatation-article-2'){
+  s.media=readSavedMedia(obj.media);
+  const notes=Array.isArray(obj.notes)?obj.notes.filter(v=>typeof v==='string'&&v.length<=500).slice(0,12):[];
+  if(s.filename.toLowerCase().endsWith('.pdf')&&!notes.some(x=>x.startsWith('Os recortes salvos')))notes.push('Os recortes salvos continuam disponíveis. Para outro recorte, reabra o PDF da mesma fonte.');
+  s.imported={text:s.raw,media:s.media,notes};
+ }else{
+  r.warnings.push('Projeto anterior. O texto salvo foi preservado. Para aplicar a seleção por contexto e recuperar figuras, reimporte o original.');
+ }
+ s.draftSource=s.imported;
  const index=new Map([...r.src.rows,...r.src.refs].map(x=>[(x.id||0)+'/'+x.line,x]));
  for(const k of articleKeys){
    const t=obj.output?.[k],items=obj.origins?.[k];if(typeof t!=='string'||t.length>80000||!Array.isArray(items)||items.length>3000)e();
    r.output[k]=t;
+   if(obj.type==='formatation-article-1'){
+     const lines=new Set(items.map(x=>x?.[1]));
+     r.picks[k]=(k==='references'?r.src.refs:r.src.rows).filter(x=>lines.has(x.line)&&t.includes(x.original||x.text));
+     continue;
+   }
    r.picks[k]=items.map(pair=>{if(!Array.isArray(pair)||pair.length!==2||!pair.every(Number.isInteger))e();return index.get(pair.join('/'))}).filter(Boolean);
  }
  r.title=obj.title;r.keywords=obj.keywords;s.result=r;s.step='draft';
@@ -78,12 +92,19 @@ async function paperAction(cmd,i){
  switch(cmd){
   case 'license':modal('Mozilla PDF.js · Apache 2.0','<div class="articleProof">'+esc(pdfLicense)+'</div>');return;
   case 'source':s.step='source';draw(true);return;
-  case 'back':if(r){Object.assign(s,s.base);s.opts={...s.base.opts};s.step='draft';draw(true)}return;
+  case 'back':if(r){Object.assign(s,s.base);s.imported=s.draftSource;s.opts={...s.base.opts};s.step='draft';draw(true)}return;
   case 'clear':case 'sample':{
    if(s.pending)return;
    if(s.raw.trim()&&!s.confirmSource){modal('Substituir texto de origem?','<p>O texto no campo de origem será substituído. O rascunho anterior fica disponível até você refazê-lo.</p>'+paperButton('Confirmar substituição','replace-source:'+(cmd==='sample'?1:0),'primary'));return}
-   s.confirmSource=false;
-   s.raw=cmd==='sample'?exampleDissertation:'';s.filename=s.raw?'Exemplo fictício · Lajes lisas':'';s.note=s.raw?'Dados criados para demonstrar o motor. Não cite este exemplo.':'Dados locais.';
+   s.confirmSource=false;s.imported=null;
+   s.raw='';s.filename='';s.note='Dados locais.';
+   if(cmd==='sample'){
+    s.pending=true;
+    try{
+     s.imported=await docxText(Uint8Array.from(atob(sampleWord),c=>c.charCodeAt(0)));
+     s.raw=s.imported.text;s.filename='Exemplo fictício · Lajes lisas.docx';s.note='Dados fictícios. '+s.imported.note;
+    }finally{s.pending=false}
+   }
    if(s.raw){s.opts.lang='pt';s.opts.area=0;s.opts.type='original';s.opts.title='';s.opts.focus='';s.opts.target=600}
    draw();return;
   }
@@ -92,21 +113,30 @@ async function paperAction(cmd,i){
   case 'redo':closeDialog();runArticle();return;
   case 'section':s.typing=false;s.section=i;draw();return;
   case 'tab':s.tab=i;draw();return;
-  case 'read':modal('Leitura integral','<div class="articleProof">'+esc(articleText(s))+'</div>'+paperButton('Exportar artigo','export','primary'));return;
+  case 'sample-file':return save(new Blob([Uint8Array.from(atob(sampleWord),c=>c.charCodeAt(0))],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}),'Exemplo_Formatation.docx');
+  case 'media':return mediaShelf();
+  case 'attach':case 'detach':case 'auto-place':return assignMedia(cmd,i);
+  case 'crop':return startCrop();
+  case 'show-page':return pageForCrop();
+  case 'see-crop':return reviewCrop();
+  case 'add-crop':return addCrop();
+  case 'read':modal('Leitura integral',readingView(s)+paperButton('Exportar artigo','export','primary'));return;
   case 'export':{
    const warn=articleSummary(s).warnings;
-   modal('Exportar rascunho',`<p>${esc(articleStatus())}</p><p class="hint">${warn.length?'Há '+checkCount(warn.length)+'. ':''}A versão editável contém o texto, sem figuras ou tabelas. O mapa das fontes é um arquivo separado.</p>${paperButton('Artigo editável em Word (.docx)','docx','primary')}${paperButton('Texto simples (.txt)','txt')}${paperButton('Mapa das fontes (.txt)','map')}${paperButton('Salvar projeto completo','save-project','soft')}`);return;
+   modal('Exportar rascunho',`<p>${esc(articleStatus())}</p><p class="hint">${warn.length?'Há '+checkCount(warn.length)+'. ':''}O Word inclui os elementos posicionados no artigo (${layoutMedia(s).positions.length}). O TXT contém apenas o texto. As observações ficam no mapa das fontes.</p><p>${warn.length?esc(warn.slice(0,4).join(" ")):""}</p>${paperButton('Artigo editável em Word (.docx)','docx','primary')}${paperButton('Texto simples (.txt)','txt')}${paperButton('Mapa das fontes (.txt)','map')}${paperButton('Salvar projeto completo','save-project','soft')}`);return;
   }
   case 'txt':save(articleText(s),'Formatation_Artigo.txt');return;
   case 'docx':save(articleDocx(s),'Formatation_Artigo.docx');return;
   case 'map':save(articleMap(s),'Formatation_Mapa_de_Fontes.txt');return;
-  case 'save-project':modal('Salvar projeto de artigo',`<p>O arquivo JSON inclui a dissertação, o rascunho e o vínculo com as fontes em texto simples. Armazene-o em local protegido. Projetos de artigo são independentes da fila de pedidos.</p>${paperButton('Baixar projeto JSON','save-now','primary')}`);return;
+  case 'save-project':modal('Salvar projeto de artigo',`<p>O JSON inclui o texto extraído, os elementos importados e o rascunho sem criptografia. O PDF original não é incluído. Armazene-o em local protegido. Projetos de artigo são independentes da fila de pedidos.</p>${paperButton('Baixar projeto JSON','save-now','primary')}`);return;
   case 'save-now':articleBackup();closeDialog();return;
   case 'open-project':modal('Abrir projeto de artigo','<p>Escolha um projeto JSON salvo neste motor. Ele substituirá o artigo atual.</p><label>Projeto local<input type="file" id="art-project" accept=".json"></label>');return;
   case 'search':searchPanel();return;
   case 'include':{
-   const x=articleMatches[i],t=x.original||x.text;if(r.output[k].includes(t))return err('Esse trecho já está na seção.');
-   setArticleSection((r.output[k].trim()+'\n\n'+t).trim());if(!r.picks[k].includes(x))r.picks[k].push(x);
+   const x=articleMatches[i];if(x.orphan||x.eligible===false)return err('O trecho está incompleto. Confira o parágrafo inteiro no arquivo original.');
+   const rows=x.anchor?r.src.rows.slice(x.anchor-1,x.id):[x];
+   const t=rows.map(h=>h.original||h.text).join(' ');if(r.output[k].includes(t))return err('Esse trecho já está na seção.');
+   setArticleSection((r.output[k].trim()+'\n\n'+t).trim());for(const h of rows)if(!r.picks[k].includes(h))r.picks[k].push(h);
    s.tab='sources';closeDialog();draw();return;
   }
   case 'apply':case 'locate':{
@@ -145,23 +175,30 @@ document.addEventListener('click',e=>{
  paperAction(cmd,param).catch(e=>{if($('#dlg')?.open)err(e.message);else progressArticle(e.message)});
 });
 document.addEventListener('change',async e=>{
- if(!['art-file','art-project'].includes(e.target.id))return;
+ if(!['art-file','art-project','art-samepdf'].includes(e.target.id))return;
  const el=e.target,file=el.files[0],s=paperState;if(!file||s.pending)return;
  try{
    s.pending=true;
+   if(el.id==='art-samepdf'){
+     if(!/\.pdf$/i.test(file.name))throw Error('Selecione o PDF de origem.');
+     const info=await readArticleFile(file,t=>{if(el.isConnected)err(t)});
+     if(!el.isConnected||paperState!==s||!$('#dlg').open)return;
+     if(info.text!==s.raw)throw Error('O texto do PDF difere da fonte salva. O projeto foi mantido sem alterações.');
+     s.imported={...info,media:s.media,notes:[]};s.draftSource=s.imported;mediaShelf();return;
+   }
    if(el.id==='art-project'){
-    if(file.size>14000000)throw Error('Projeto acima de 14 MB.');
+    if(file.size>90000000)throw Error('Projeto acima de 90 MB.');
     const restored=reopenArticle(JSON.parse(await file.text()));
     paperState=restored;closeDialog();draw(true);notice('Projeto restaurado neste dispositivo.');return;
    }
    articleSettings();progressArticle('Lendo arquivo local…');
    const info=await readArticleFile(file,progressArticle);
    if(paperState!==s||view!=='article')return;
-   s.raw=info.text;s.note=info.note;s.filename=file.name;s.changed=true;
+   s.imported={...info,media:info.media||pipeTableMedia(info.text)};s.raw=info.text;s.note=info.note;s.filename=file.name;s.changed=true;
    draw();notice('Arquivo lido. Confira o texto e defina o recorte.');
  }catch(e){
    const message=e.name==='RangeError'||e.name==='TypeError'?'Não foi possível extrair o conteúdo. Confira o formato ou cole o texto da dissertação.':e.message;
-   if(el.id==='art-project')err(message);else progressArticle(message);
+   if(el.id!=='art-file'){if(el.isConnected)err(message)}else progressArticle(message);
  }finally{s.pending=false;el.value=''}
 });
 window.addEventListener('beforeunload',e=>{if(paperState.changed){e.preventDefault();e.returnValue=''}});

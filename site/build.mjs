@@ -63,7 +63,7 @@ const pdfRoot=dirname(require.resolve('pdfjs-dist/package.json'));
 assert.equal(JSON.parse(readFileSync(join(pdfRoot,'package.json'),'utf8')).version,'5.6.205');
 const compressedPDF=['pdf.worker.min.mjs','pdf.min.mjs'].map(file=>gzipSync(readFileSync(join(pdfRoot,'build',file)),{level:9}).toString('base64'));
 const importers='const pdfLicense='+json(readFileSync(join(pdfRoot,'LICENSE'),'utf8'))+';\n'+assemble(read('revisor/import.js'),{pdfBundles:json(compressedPDF)});
-const articleScripts=[importers,...['article-engine','article-review','article-ui','article-actions'].map(n=>read('revisor/'+n+'.js'))].join('\n');
+const articleScripts=[importers,'const sampleWord='+json(read('revisor/example.b64').trim())+';',...['article-engine','continuity','media','media-ui','article-review','article-ui','article-actions'].map(n=>read('revisor/'+n+'.js'))].join('\n');
 function editor(web,offlineSource){
   const banner=`<aside class="dev"><strong>DEV · Use apenas dados fictícios</strong><div><a href="./catalogo/" target="_blank" rel="noreferrer">Catálogo de teste</a><a href="./revisor-offline.html" download="Formatation_Revisao_Offline.html">Baixar revisor offline</a></div></aside>`;
   const styles=`.dev{background:#142480;color:#fff;padding:.55rem max(16px,calc((100vw - 1250px) / 2));display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 12px;font:14px/1.55 DM,Arial,sans-serif}.dev a{color:inherit;text-underline-offset:3px;padding:.4rem 0}.dev div{display:flex;flex-wrap:wrap;gap:0 20px}@media(max-width:660px){.dev{justify-content:center;text-align:center;padding-block:6px 0}.dev div{justify-content:center}}`;
