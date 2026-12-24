@@ -25,7 +25,7 @@ function readingView(s){
  const main=articleKeys.map(k=>{
   let part=blocks[k].length?'<h3>'+esc(r.names[k])+'</h3>':'';
   for(const [i,t] of blocks[k].entries()){
-   part+='<p>'+esc(t)+'</p>';
+   part+='<p>'+renderedText(t)+'</p>';
    for(const entry of positions)if(entry.k===k&&entry.i===i)part+=showMediaElement(entry.a);
   }
   if(k==='abstract'&&r.keywords)part+='<p><strong>'+(s.opts.lang==='pt'?'Palavras-chave':'Keywords')+'</strong> · '+esc(r.keywords)+'</p>';
@@ -39,7 +39,7 @@ function mediaSummary(s){
  const support=(s.media?.length||s.imported?.file||layout.warnings.length||s.imported?.notes?.length);
  if(!support)return '';
  const desc=layout.positions.length+' de '+(s.media?.length||0)+' no artigo';
- return '<div class="mediaStrip"><div class="formline"><div><b>Figuras e tabelas</b><p class="smallprint">'+desc+'</p></div>'+paperButton('Organizar elementos','media','soft')+'</div>'+detail+'</div>';
+ return '<div class="mediaStrip"><div class="formline"><div><b>Figuras, tabelas e recortes</b><p class="smallprint">'+desc+'</p></div>'+paperButton('Organizar elementos','media','soft')+'</div>'+detail+'</div>';
 }
 function elementPlacement(blocks,n,selected){
  return '<label>Inserir após<select id="place-'+n+'">'+blocks.map((p,i)=>'<option value="'+i+'" '+(i===selected?'selected':'')+'>'+ (i+1)+' · '+esc(p.slice(0,82))+'</option>').join('')+'</select></label>';
@@ -58,7 +58,7 @@ function mediaShelf(){
    (can?elementPlacement(blocks[k],n,pos?.k===k?pos.i:blocks[k].length-1):'')+
    '<div class="row">'+(can?paperButton(pos?'Reposicionar':'Inserir nesta seção','attach:'+n,'primary'):'')+(pos?paperButton('Retirar do artigo','detach:'+n):'')+((a.pin||a.hidden)&&a.caption?paperButton('Seguir chamada','auto-place:'+n,'link'):'')+'</div></section>';
  }
- modal('Figuras e tabelas','<div class="mediaShelf"><p>'+esc(msg)+'</p>'+(pdf&&can?paperButton('Recortar do PDF original','crop','primary'):reopen)+
+ modal('Figuras, tabelas e recortes','<div class="mediaShelf"><p>'+esc(msg)+'</p>'+(pdf&&can?paperButton('Recortar do PDF original','crop','primary'):reopen)+
   (warnings.length?'<p class="hint">'+warnings.map(esc).join('<br>')+'</p>':'')+
   (s.imported?.notes||[]).map(t=>'<p>'+esc(t)+'</p>').join('')+
   (rows||'<p>Nenhum elemento disponível nesta seleção. Confira o arquivo de origem.</p>')+'</div>');
@@ -85,9 +85,9 @@ function startCrop(){
   if(id&&refs.some(x=>x.key===id.key))captions.push({page:p,name:l,key:id.key});
  }
  const page=captions[0]?.page||s.result.picks[s.section].find(x=>x.page)?.page||1;
- modal('Recortar do PDF original',`<div class="cropSource"><div class="row"><label>Página de 1 a ${pdf.pages}<input type="number" min="1" max="${pdf.pages}" value="${page}" id="pdf-page"></label>${paperButton('Mostrar página','show-page','soft')}<label>Tipo<select id="crop-kind"><option value="figure">Figura</option><option value="table">Tabela</option></select></label></div>
+ modal('Recortar do PDF original',`<div class="cropSource"><div class="row"><label>Página de 1 a ${pdf.pages}<input type="number" min="1" max="${pdf.pages}" value="${page}" id="pdf-page"></label>${paperButton('Mostrar página','show-page','soft')}<label>Tipo<select id="crop-kind"><option value="figure">Figura</option><option value="table">Tabela</option><option value="equation">Equação</option></select></label></div>
  ${captions.length?'<label>Legendas encontradas para esta seção<select id="crop-captions"><option value="">Escolher uma legenda</option>'+captions.map((h,i)=>'<option value="'+i+'">Página '+h.page+' · '+esc(h.name.slice(0,100))+'</option>').join('')+'</select></label>':''}
- <p>Arraste um retângulo sobre a figura ou tabela, incluindo a legenda e a fonte. Confira o recorte antes de inserir.</p><div class="cropViewport"><canvas id="pageCanvas"></canvas><div id="pdf-rect" hidden></div></div>
+ <p>Arraste um retângulo sobre a equação, figura ou tabela, incluindo a legenda e a fonte. Confira o recorte antes de inserir.</p><div class="cropViewport"><canvas id="pageCanvas"></canvas><div id="pdf-rect" hidden></div></div>
  <p id="crop-guide" role="status"></p><div class="cropSliders">${['Esquerda','Topo','Direita','Base'].map((t,i)=>'<label>'+t+'<input id="crop-'+i+'" type="range" min="0" max="1000" value="'+(i<2?0:1000)+'" disabled></label>').join('')}</div>
  ${refs.length?'<label>Chamada no texto<select id="crop-ref"><option value="">Sem vínculo</option>'+refs.map(h=>'<option value="'+esc(h.key)+'">'+esc(h.label)+'</option>').join('')+'</select></label>':''}
  ${elementPlacement(blocks,'crop',blocks.length-1)}<div class="row">${paperButton('Conferir recorte','see-crop','primary','disabled id="seeCrop"')}${paperButton('Voltar','media')}</div></div>`);
@@ -151,7 +151,7 @@ function reviewCrop(){
  if(!anchor)return err('Selecione uma posição no corpo do artigo.');
  const data=out.toDataURL('image/png').split(',')[1];
  if(!data||data.length>33000000||s.media.length>=450||s.media.reduce((n,x)=>n+(x.data?.length||0),0)+data.length>64000000)return err('Limite de imagens atingido. Reduza a área do recorte.');
- const key=$('#crop-ref')?.value||'';
+ const key=$('#crop-kind').value==='equation'?'':$('#crop-ref')?.value||'';
  if(key&&tableKey({type:key[0]})!==($('#crop-kind').value==='table'))return err('O tipo selecionado difere do tipo da chamada.');
  c.asset={key,data,ext:'png',kind:$('#crop-kind').value,page:c.n,line:0,width:out.width,height:out.height,note:'',caption:'',pin:{k,i,anchor}};
  modal('Conferir recorte','<p>Página '+c.n+' · '+esc(s.result.names[k])+' · depois do parágrafo '+(i+1)+'</p>'+showMediaElement(c.asset)+'<p>Confirme se todos os dados, a legenda e a fonte estão visíveis. A cópia será inserida como imagem.</p><div class="row">'+paperButton('Inserir recorte','add-crop','primary')+paperButton('Refazer','crop')+'</div>');

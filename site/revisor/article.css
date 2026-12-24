@@ -5,3 +5,58 @@
 
 .art .mediaStrip{padding:16px 22px;border-top:1px solid var(--rule);background:#f8faff}.sourceAsset{margin:12px 0 18px;min-width:0;max-width:100%;overflow-wrap:anywhere;font:15px/1.5 DM,Arial,sans-serif;color:var(--ink)}.sourceAsset figcaption{margin:.65rem 0;font-weight:700}.sourceAsset small,.sheetThumb small{font-size:14px;color:var(--muted)}.sourceAsset img{max-width:100%;max-height:70vh;display:block;margin:10px auto;object-fit:contain}.sheetThumb img{max-height:210px}.sheetThumb{margin-top:14px;padding:16px;background:#fff;border:1px solid var(--rule);border-radius:8px}.tableScroll{max-width:100%;max-height:420px;overflow:auto}.tableScroll table{border-collapse:collapse;width:100%;font-size:14px}.tableScroll td,.tableScroll th{border:1px solid #c7cfdf;padding:7px 10px;text-align:left;white-space:pre-wrap;min-width:64px;overflow-wrap:normal}.tableScroll th{background:#eef2fb}.assetCard{min-width:0;padding:16px;border:1px solid var(--rule);border-radius:8px}.assetCard .row{margin-top:14px}.assetCard select,.cropSource select{max-width:100%;min-width:0;text-overflow:ellipsis}.mediaShelf,.completeArticle,.cropSource,dialog .stack{min-width:0;max-width:100%}.mediaShelf,.cropSource{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.completeArticle{overflow-wrap:anywhere}.completeArticle p{font:18px/1.62 Georgia,serif;margin:10px 0 16px}.completeArticle h3{font-size:20px;margin:20px 0 8px}.completeArticle h2{font-size:24px}dialog:has(.completeArticle,.mediaShelf,.cropSource){width:min(840px,96vw)}.cropSource .row{align-items:end}.cropSource input[type=number]{width:120px}.cropViewport{position:relative;overflow:hidden;background:#eaeff6;border:1px solid #cbd4dd}.cropViewport canvas{width:100%;height:auto;display:block;touch-action:none;cursor:crosshair}.cropViewport #pdf-rect{pointer-events:none;position:absolute;outline:2px solid #2340f0;box-shadow:0 0 0 2000px rgba(8,20,56,.4)}.cropSliders{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}.cropSliders input[type=range]{padding:0}.cropSliders label{min-width:0}.sourceRule{font-size:15px;line-height:1.5;background:#f1f5ff;padding:14px;border-radius:8px}.sourceRule b{display:block;color:#203da5}.sourceRule p{margin-top:4px}.mediaStrip:empty,#art-visuals:empty{display:none}@media(max-width:590px){.art .mediaStrip,.sheetThumb,.assetCard{padding:12px}dialog:has(.completeArticle,.mediaShelf,.cropSource){padding:15px}.mediaStrip .formline{align-items:stretch}.tableScroll th,.tableScroll td{padding:5px}}
 .transitionView{background:#f5f7fc;padding:13px 16px;margin:0;border:0;border-top:1px solid var(--rule);line-height:1.5}.transitionView summary{font-size:15px;cursor:pointer;color:#203fa5}.transitionView small{color:var(--muted);font-size:14px;font-weight:700}.transitionView div{margin-top:10px}.transitionView hr{border:0;border-top:1px solid #d5dcec;margin:12px 0}.art .transitionView p{font-family:Georgia,serif;font-size:16px}
+
+/* Notação matemática */
+#dlg:has(.eqDialog){width:min(700px,96vw)}
+#dlg:has(.scholarReview){width:min(930px,97vw)}
+#dlg:has(.scholarReview,.eqDialog) .stack{grid-template-columns:minmax(0,1fr)}
+.eqDialog{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;line-height:1.5}
+.eqDialog label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.eqDialog :is(textarea,select){min-width:0;max-width:100%;margin:0}
+#eq-code{height:92px;min-height:68px;font:16px/1.55 var(--mono)}
+.eqDialog p{font-size:14px;color:var(--muted)}
+.mathTools{gap:5px}.mathTools button{min-height:34px}
+.mathBox{margin:0 20px 20px;padding:15px;background:#f5f7fb;border-radius:8px;line-height:1.6;font-size:14px}
+.eqView,.eqLine{max-width:100%;overflow-x:auto;overflow-y:hidden}
+.eqView{color:#152540;padding:9px 12px;font-size:18px;text-align:center}
+.eqView+.eqView{border-top:1px solid var(--rule)}
+#eq-preview{min-height:70px;background:#f2f5fb;border-radius:8px;align-content:center;overflow-wrap:anywhere}
+.eqLine{display:flex;align-items:center;gap:1em;margin:.25em 0;padding:.55em 0;white-space:normal;text-indent:0}
+.eqLine math{margin:auto;flex:none}.eqLine>span{font-size:.88em}
+math{font-family:math,'Cambria Math','STIX Two Math',serif;font-size:1.13em;color:#101f38}
+math[display="inline"]{vertical-align:baseline}
+.badMath{font:14px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:#933615}
+/* Conferência editorial */
+.scholarReview{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;line-height:1.5;font-size:15px;overflow-wrap:anywhere}
+.auditGrid{display:grid;grid-template-columns:202px minmax(0,1fr);gap:24px;align-items:start}
+.auditGrid nav{display:grid;gap:4px}
+.auditGrid .auditNav{justify-content:space-between;text-align:left;padding:11px 10px;font-size:14px;color:#303747}
+.auditNav small{font-weight:400;color:#485164;white-space:nowrap;font-size:12px}
+.auditGrid .auditNav[aria-pressed=true]{color:#1934be;background:#edf1ff;border-color:#94a4fc}
+.scholarReview h3{font-size:22px;margin:0;font-family:var(--heading);line-height:1.25}
+.scholarReview h4{font-size:16px;margin:12px 0 5px}
+.auditPurpose{color:#394864;margin:6px 0;line-height:1.5;font-size:15px}.auditGrid section .row{margin:8px 0}
+.auditNotes{padding:10px 15px 10px 30px;background:#faf5ed;color:#694224;border-radius:7px;font-size:14px;list-style:disc;margin:12px 0}
+.auditNotes li+li{margin-top:6px}
+.scholarReview details{border:0;border-top:1px solid #d9dde4;border-radius:0;padding:9px 0;background:white;margin:0}
+.scholarReview summary{font-weight:600;line-height:1.6;cursor:pointer;font-size:15px}
+.scholarReview summary small{font-weight:600;float:right;letter-spacing:0;font-size:13px}
+.criterion summary .matched{color:var(--mint)}.criterion summary .pending{color:#9a4118}
+.criterion p{font-size:14px;color:#414b5b;padding:3px 0 5px}
+.criterion blockquote{border-left:2px solid #6f9b8a;padding:4px 0 4px 14px;margin:4px 2px;font:16px/1.54 Georgia,serif;overflow:auto}
+.scholarReview .auditPair{background:#eff3ff;padding:10px 13px;color:#102c81;margin:8px 0;border-radius:6px;border:none}
+.auditPair[open] summary{margin-bottom:10px}
+.auditPair .articleProof{color:var(--ink);background:white;margin:6px 0;max-height:230px;padding:8px;white-space:pre-wrap;overflow:auto;border-radius:4px}
+.auditPair p{font-size:14px;margin-bottom:9px}
+.auditFoot{border-top:1px solid #d5dbe5;display:grid;gap:10px;padding-top:12px}
+#audit-status{color:#164891;font-size:14px}
+@media(max-width:730px){
+ .auditGrid{grid-template-columns:minmax(0,1fr);gap:15px}
+ .auditGrid nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .auditGrid .auditNav{display:grid;line-height:1.2;gap:2px;font-size:13px;padding:6px 9px;min-height:49px}
+ .auditNav small{font-size:12px}.scholarReview summary{font-size:14px}
+ .scholarReview summary small{float:none;white-space:nowrap;margin-left:4px}
+ .auditFoot .row button{flex-basis:100%}
+ .mathBox{margin-inline:12px}.eqView{padding-inline:2px}
+}
+

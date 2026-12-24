@@ -1,11 +1,17 @@
-const exampleDissertation=`Resistência à punção de lajes lisas de concreto armado com conectores
+const exampleDissertation=String.raw`Resistência à punção de lajes lisas de concreto armado com conectores
 Palavras-chave: punção; lajes lisas; concreto armado; conectores
 1 INTRODUÇÃO
-A punção pode limitar a resistência das ligações entre lajes lisas e pilares [1]. A distribuição da armadura transversal influencia o mecanismo de ruptura. Ainda são escassos os dados sobre o efeito do espaçamento dos conectores na configuração investigada.
+A punção pode limitar a resistência das ligações entre lajes lisas e pilares [1]. Ainda são escassos os dados sobre o efeito do espaçamento dos conectores na configuração investigada.
 1.1 Objetivo
 O objetivo desta dissertação foi avaliar a influência do espaçamento dos conectores na resistência à punção de lajes lisas de concreto armado.
-2 MATERIAIS E MÉTODOS
-Foram ensaiadas seis lajes de concreto armado com espessura de 120 mm. A resistência média à compressão do concreto foi de 35 MPa. Os corpos de prova foram divididos em duas séries de três lajes. A série A foi adotada como referência. Na série B, o espaçamento dos conectores foi reduzido. A carga foi aplicada em incrementos até a ruptura.
+1.2 Revisão da literatura
+A distribuição da armadura transversal influencia o mecanismo de ruptura [1].
+2 PROGRAMA EXPERIMENTAL
+Foram ensaiadas seis lajes de concreto armado com espessura de 120 mm.
+A resistência média à compressão do concreto foi de 35 MPa. Os corpos de prova foram divididos em duas séries de três lajes. A série A foi adotada como referência. Na série B, o espaçamento dos conectores foi reduzido. A carga foi aplicada em incrementos até a ruptura.
+A diferença relativa entre as cargas médias foi calculada pela expressão:
+\[\Delta=\frac{P_B-P_A}{P_A}\times 100\]
+onde \(P_A\) e \(P_B\) representam as cargas médias das séries A e B, respectivamente.
 3 RESULTADOS
 A carga média de ruptura aumentou de 180 kN na série A para 207 kN na série B. Foi observado que a diferença relativa entre as séries foi de 15%. A ruptura ocorreu por punção nas seis lajes ensaiadas.
 A Tabela 1 e a Figura 1 apresentam as cargas médias de ruptura das duas séries.
@@ -44,7 +50,7 @@ function articleStart(){
  <div class="pair"><label>Estrutura<select id="art-type"><option value="original">Artigo original</option><option value="review" ${opt0.type==='review'?'selected':''}>Revisão de literatura</option></select></label>
  <label>Meta de palavras<select id="art-target">${[600,1000,1400,2200,3000,4500].map(n=>'<option '+(n===opt0.target?'selected':'')+' value="'+n+'">'+formatCount(n)+'</option>').join('')}</select></label></div>
  <div class="sourceRule"><b>Trechos do original</b><p>A montagem mantém a redação e a sequência dos trechos. Se faltar contexto, o motor deixa a passagem de fora. Aplique correções somente depois de conferir a fonte.</p></div>
- <p class="smallprint">O Word permite aproveitar figuras e tabelas. Para PDF, selecione o recorte da página após gerar o artigo.</p>
+ <p class="smallprint">Importe equações, figuras e tabelas do Word ou recorte a página do PDF. Após elaborar o artigo, use Revisão com IA para conferir a estrutura e a coesão.</p>
  <p role="status" id="art-error"></p>
  ${paperButton('Elaborar artigo','generate','primary wide')}
  <details><summary>Como usar sem internet</summary><p class="smallprint">Baixe o revisor completo e abra o HTML no navegador. Salve o projeto de artigo em JSON para retomar o trabalho. Os dados da aba não são armazenados automaticamente. A tradução e a reescrita por IA dependem de recursos já instalados.</p></details>
@@ -53,14 +59,15 @@ function articleStart(){
 function articleDraft(){
  const s=paperState,r=s.result,k=s.section;
  return `<div class="art"><div class="top split"><div><p class="eyebrow">Artigo · ${esc(subjects[s.opts.area])} · ${s.opts.lang==='en'?'EN':'PT-BR'}</p><h1>Rascunho do artigo</h1><p class="meta" id="art-stat">${articleStatus()}</p></div>
- <div class="row tbtns">${paperButton('Fonte e recorte','source')}${paperButton('Salvar projeto','save-project')}${paperButton('Exportar artigo','export','primary')}</div></div>
+ <div class="row tbtns">${paperButton('Revisão com IA','audit','soft')}${paperButton('Fonte e recorte','source')}${paperButton('Salvar projeto','save-project')}${paperButton('Exportar artigo','export','primary')}</div></div>
  <nav class="navsec" aria-label="Seções do artigo">${articleKeys.map(key=>paperButton(esc(r.names[key]),'section:'+key,(key===k?'chosen ':'')+(r.output[key]?'':'emptysec'),'aria-pressed="'+(key===k)+'"')).join('')}</nav>
  <div class="workgrid"><section class="panel"><div class="pad stack">
  <label>Título do artigo<textarea rows="2" id="art-title-final" maxlength="280" class="article-title" spellcheck="false">${esc(r.title)}</textarea></label>
  <div class="formline"><h2 class="subhead">${esc(r.names[k])}</h2><span class="smallprint" id="art-count">${counted(words(r.output[k]),'palavra')}</span></div>
+ ${k!=='references'?'<div class="row">'+paperButton('Inserir ou editar equação','equation','soft small')+paperButton('Estrutura da seção','audit-this','link small')+'</div>':''}
  <textarea id="art-body" lang="${s.opts.lang==='pt'?'pt-BR':'en'}" spellcheck="false" maxlength="80000" aria-label="Texto da seção" placeholder="Não há material suficiente nesta seção. Use Pesquisar na fonte para localizar o trecho completo.">${esc(r.output[k])}</textarea>
  ${k==='abstract'?'<label>Palavras-chave<input id="art-key" maxlength="480" value="'+esc(r.keywords)+'"></label>':''}
- </div><div id="art-visuals">${mediaSummary(s)}</div><div class="formline artfoot">${paperButton('Desfazer','undo','small','id="art-undo" '+(s.undo.length?'':'disabled'))}${paperButton('Ler artigo inteiro','read','link')}${k==='references'?paperButton('Conferir referências','refs'):paperButton('Reescrita e tradução','ai','soft')}</div></section>
+ </div><div id="eq-render">${mathPreviewPanel(r.output[k])}</div><div id="art-visuals">${mediaSummary(s)}</div><div class="formline artfoot">${paperButton('Desfazer','undo','small','id="art-undo" '+(s.undo.length?'':'disabled'))}${paperButton('Ler artigo inteiro','read','link')}${k==='references'?paperButton('Conferir referências','refs'):paperButton('Reescrita e tradução','ai','soft')}</div></section>
  <aside class="side"><div class="panel"><div class="tabs">${[['sources','Origem'],['review','Revisão'],['checks','Conferência']].map(([key,label])=>paperButton(label,'tab:'+key,s.tab===key?'on':'','aria-pressed="'+(s.tab===key)+'"')).join('')}</div>
  <div id="art-side">${articleSidebar()}</div>
  </div><p class="smallprint filespec">Fonte · ${esc(s.filename||'Texto colado')} · ${formatCount(s.raw.length)} caracteres</p></aside></div></div>`;
@@ -68,7 +75,7 @@ function articleDraft(){
 function articleStatus(){
  const s=paperState,r=s.result;
  const count=articleKeys.filter(k=>k!=='references').reduce((n,k)=>n+words(r.output[k]),0);
- return counted(count,'palavra')+' sem referências · '+articleKeys.filter(k=>r.output[k].trim()).length+' de 7 seções preenchidas';
+ return counted(count,'palavra')+' sem referências · '+articleKeys.filter(k=>r.output[k].trim()).length+' de '+articleKeys.length+' seções preenchidas';
 }
 function positionLabel(x){return [x.page?'Pág. '+x.page+(x.pageEnd?'–'+x.pageEnd:''):'','Linha '+x.line+(x.endLine>x.line?'–'+x.endLine:''),x.chapter].filter(Boolean).join(' · ')}
 let articleSuggestions=[];
@@ -77,7 +84,7 @@ function articleSidebar(){
  if(s.tab==='sources'){
   const entries=r.picks[k];
   return `<div class="artitem"><b>${entries.length} ${entries.length===1?'trecho de origem':'trechos de origem'}</b><p class="smallprint">${r.initial[k]!==body?'A seção foi editada. As origens mostram a seleção inicial e os trechos adicionados.':'Confira a redação e os dados no texto extraído.'}</p><div class="row">${paperButton('Pesquisar na fonte','search','soft small')}</div></div>
-   ${transitionView(s)}<div class="artlist">${entries.slice(0,100).map(x=>'<div class="artitem"><span class="mono">'+esc(positionLabel(x))+'</span><p>'+esc(x.original||x.text)+'</p>'+(x.original&&x.original!==x.text?'<p class="smallprint">Expressão adaptada no rascunho.</p>':'')+'</div>').join('')||'<div class="artitem">Nenhum trecho selecionado. Consulte a fonte antes de completar a seção.</div>'}</div>`;
+   ${transitionView(s)}<div class="artlist">${entries.slice(0,100).map(x=>'<div class="artitem"><span class="mono">'+esc(positionLabel(x))+'</span><p>'+renderedText(x.original||x.text)+'</p>'+(x.original&&x.original!==x.text?'<p class="smallprint">Expressão adaptada no rascunho.</p>':'')+'</div>').join('')||'<div class="artitem">Nenhum trecho selecionado. Consulte a fonte antes de completar a seção.</div>'}</div>`;
  }
  if(s.tab==='review'){
    articleSuggestions=k==='references'?[]:reviewSection(body,s.opts.lang,s.opts.area,data.rules);
@@ -104,7 +111,7 @@ function runArticle(){
 function articleRefresh(){
  if(view!=='article'||!$('#art-side'))return;
  const s=paperState;
- $('#art-side').innerHTML=articleSidebar();if($('#art-visuals'))$('#art-visuals').innerHTML=mediaSummary(s);$('#art-count').textContent=counted(words(s.result.output[s.section]),'palavra');
+ $('#art-side').innerHTML=articleSidebar();if($('#eq-render'))$('#eq-render').innerHTML=mathPreviewPanel(s.result.output[s.section]);if($('#art-visuals'))$('#art-visuals').innerHTML=mediaSummary(s);$('#art-count').textContent=counted(words(s.result.output[s.section]),'palavra');
  $('#art-stat').textContent=articleStatus();$('#art-undo').disabled=!s.undo.length;
 }
 function setArticleSection(body){
@@ -144,5 +151,5 @@ function showArticleSearch(v){
    if(articleMatches.length>=30)break;
   }
  }
- $('#art-matches').innerHTML=articleMatches.map((c,i)=>'<div class="artitem"><b>'+esc(positionLabel(c))+'</b><p>'+esc(c.original||c.text)+'</p><div class="row">'+paperButton('Incluir na seção','include:'+i,'soft')+'</div></div>').join('')||(q.length>=2?'Nenhuma ocorrência nos trechos indexados.':'');
+ $('#art-matches').innerHTML=articleMatches.map((c,i)=>'<div class="artitem"><b>'+esc(positionLabel(c))+'</b><p>'+renderedText(c.original||c.text)+'</p><div class="row">'+paperButton('Incluir na seção','include:'+i,'soft')+'</div></div>').join('')||(q.length>=2?'Nenhuma ocorrência nos trechos indexados.':'');
 }

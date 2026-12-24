@@ -126,11 +126,20 @@ async function docxText(bytes){
   const target=(r.getAttribute('Target')||'').replace(/^\/word\//,'');
   if(/^media\/[^/\\:]+$/i.test(target))rels.set(r.getAttribute('Id'),'word/'+target);
  }
- let missing=0,skipped=0,mediaSize=0;
+ let missing=0,skipped=0,mediaSize=0,mathSkipped=0,mathCount=0;
  const skip=new Set(['del','moveFrom','txbxContent','object','oMath','oMathPara','Fallback','instrText']);
  const walk=(n,row,depth=0)=>{
   if(depth>80)throw Error('Documento excessivamente complexo. Cole o texto.');
   const tag=n.localName;
+  if(tag==='oMath'||tag==='oMathPara'){
+   try{
+    const tex=officeEquation(n),display=tag==='oMathPara'||!row;
+    const code=display?'\\['+tex+'\\]':'\\('+tex+'\\)';
+    if(row)row.push(code);else{result.push(code);events.push({line:result.length,text:code})}
+    mathCount++;
+   }catch{mathSkipped++;if(row)row.incomplete=true}
+   return;
+  }
   if(skip.has(tag)){
    if(!['del','instrText','moveFrom','Fallback'].includes(tag)){skipped++;if(row)row.incomplete=true}
    return;
@@ -142,7 +151,7 @@ async function docxText(bytes){
    const line=[];
    for(const child of n.children)walk(child,line,depth+1);
    if(line.incomplete){events.push({line:result.length+1});return}
-   const text=line.join('').trim();if(text){result.push(text);events.push({line:result.length,text,label:mediaCaption(text)})}
+   const text=normalizeOfficeLine(line.join('').trim());if(text){result.push(text);events.push({line:result.length,text,label:mediaCaption(text)})}
    return;
   }
   if(tag==='t'&&row){row.push(wordScript(n));return}
@@ -158,9 +167,10 @@ async function docxText(bytes){
   if(asset){mediaSize+=asset.data?.length||0;event.asset=asset;count++}else missing++;
  }
  if(missing)notes.push('Elementos não importados do Word devido a formato, recorte, tamanho ou estrutura complexa · '+missing+'. Confira o original ou use o recorte do PDF.');
- if(skipped)notes.push('Os parágrafos com equações ou objetos incompatíveis foram omitidos. Confira o original. Ocorrências · '+skipped+'.');
+ if(mathSkipped)notes.push('Equações de Word não suportadas · '+mathSkipped+'. Confira os parágrafos omitidos no original.');
+ if(skipped)notes.push('Os parágrafos com objetos incompatíveis foram omitidos. Confira o original. Ocorrências · '+skipped+'.');
  const {media}=matchSourceMedia(events,notes);
- return {text:checkSource(result.join('\n')),media,notes,note:'DOCX · '+count+' elementos disponíveis. Confira as legendas, as unidades e os símbolos no original. '+notes.join(' ')};
+ return {text:checkSource(result.join('\n')),media,notes,note:'DOCX · '+count+' elementos e '+mathCount+' equações disponíveis. Confira as legendas, as unidades e os símbolos no original. '+notes.join(' ')};
 }
 let articlePdfLib;
 async function pdfLib(){

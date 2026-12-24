@@ -47,7 +47,8 @@ function reviewSection(source,lang,area,rules=[]){
   }
   at+=raw.length+1;
  }
- return out.sort((a,b)=>a.at-b.at);
+ const math=formulas(source);
+ return out.filter(h=>!math.some(f=>h.at<f.at+f.text.length&&h.end>f.at)).sort((a,b)=>a.at-b.at);
 }
 function localRevision(source,lang,area,rules=[]){
  const suggestions=reviewSection(source,lang,area,rules).filter(h=>h.to&&h.cat!==1&&h.to.length<=150).reverse();
@@ -58,7 +59,7 @@ function localRevision(source,lang,area,rules=[]){
   bound=h.at;
  }
  const full=output.split('\n').map(x=>polishExtract(x,lang)).join('\n');
- return safeAlternative(source,full)?full:safeAlternative(source,output)?output:source;
+ return safeEquationChange(source,full)&&safeAlternative(source,full)?full:safeEquationChange(source,output)&&safeAlternative(source,output)?output:source;
 }
 // O valor e a unidade são verificados juntos. O alerta não afirma que um dado está errado.
 function articleConsistency(a,lang){
@@ -77,7 +78,7 @@ function articleConsistency(a,lang){
   const only=[...measures(o[k])].filter(([x])=>!core.has(x)).map(([,x])=>x);
   if(only.length)alerts.push('Na seção “'+a.names[k]+'”, confira '+only.slice(0,6).join(', ')+(only.length>6?' e outros valores':'')+'. Não encontrei a mesma grafia e unidade nos métodos, resultados ou discussão.');
  }
- const draft=[o.abstract,o.intro,body,o.conclusion].join('\n');
+ const draft=[o.abstract,o.intro,o.literature,body,o.conclusion].join('\n');
  if(lang==='en'){
   const tokens=new Set(low(draft).match(/[a-z]+/g)||[]);
   const variants=[['behaviour','behavior'],['fibre','fiber'],['fibres','fibers'],['modelling','modeling'],['modelled','modeled'],['analysed','analyzed'],['analyse','analyze'],['optimisation','optimization'],['colour','color'],['centre','center'],['standardised','standardized'],['characterisation','characterization']];
@@ -92,7 +93,7 @@ function articleConsistency(a,lang){
 }
 function articleSummary(state){
  const a=state.result,o=a.output,body=articleKeys.filter(k=>k!=='references').map(k=>o[k]).join('\n');
- const warnings=[...a.warnings,...articleConsistency(a,state.opts.lang),...passageWarnings(a),...layoutMedia(state).warnings,...(state.draftSource?.notes||[])];
+ const warnings=[...a.warnings,...articleConsistency(a,state.opts.lang),...passageWarnings(a),...equationWarnings(a),...layoutMedia(state).warnings,...(state.draftSource?.notes||[])];
  for(const k of articleKeys)if(!o[k].trim())warnings.push(a.names[k]+' sem evidência selecionada. Confira a fonte.');
  const linked=citedEntries(body,a.src.refs);
  if(linked.ambiguous.length)warnings.push('Mais de uma referência corresponde a '+linked.ambiguous.join(', ')+'. Verifique autores e sufixos de ano.');
@@ -110,12 +111,12 @@ function articleText(state){
 }
 function articleMap(state){
  const r=state.result;
- return ['FORMATATION · Mapa de fontes do rascunho',r.title,'Fonte local · '+(state.filename||'Texto colado'),'As linhas referem-se à extração original. Alterações posteriores precisam de nova conferência.',...articleKeys.flatMap(k=>['\n'+r.names[k].toLocaleUpperCase('pt-BR')+(r.output[k]!==r.initial[k]?' · editada':''),...r.picks[k].map(x=>[x.page?'p. '+x.page+(x.pageEnd?'–'+x.pageEnd:''):'','linha '+x.line+(x.endLine>x.line?'–'+x.endLine:''),x.chapter,x.original||x.text].filter(Boolean).join(' · '))]),'\nFIGURAS E TABELAS',...layoutMedia(state).positions.map(({a,k,i})=>[r.names[k],'parágrafo '+(i+1),a.page?'PDF p. '+a.page:'linha '+a.line,mediaName(a),a.note].filter(Boolean).join(' · ')),'\nPENDÊNCIAS',...articleSummary(state).warnings].join('\n');
+ return ['FORMATATION · Mapa de fontes do rascunho',r.title,'Fonte local · '+(state.filename||'Texto colado'),'As linhas referem-se à extração original. Alterações posteriores precisam de nova conferência.',...articleKeys.flatMap(k=>['\n'+r.names[k].toLocaleUpperCase('pt-BR')+(r.output[k]!==r.initial[k]?' · editada':''),...r.picks[k].map(x=>[x.page?'p. '+x.page+(x.pageEnd?'–'+x.pageEnd:''):'','linha '+x.line+(x.endLine>x.line?'–'+x.endLine:''),x.chapter,x.original||x.text].filter(Boolean).join(' · '))]),'\nEQUAÇÕES',...equationProvenance(state),'\nFIGURAS E TABELAS',...layoutMedia(state).positions.map(({a,k,i})=>[r.names[k],'parágrafo '+(i+1),a.page?'PDF p. '+a.page:'linha '+a.line,mediaName(a),a.note].filter(Boolean).join(' · ')),'\nPENDÊNCIAS',...articleSummary(state).warnings].join('\n');
 }
 function articleDocx(state){
  const a=state.result;
- const safe=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
- const paragraph=(v,style='Normal')=>`<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t xml:space="preserve">${safe(v)}</w:t></w:r></w:p>`;
+
+ const paragraph=(v,style='Normal')=>`<w:p><w:pPr><w:pStyle w:val="${style}"/>${plainMathLine(v)?'<w:jc w:val="center"/>':''}</w:pPr>${wordMathRuns(v)}</w:p>`;
  const visuals=mediaDocx(),layout=layoutMedia(state);
  let body=a.title?paragraph(a.title,'Title'):'';
  for(const k of articleKeys){
@@ -136,7 +137,7 @@ function articleDocx(state){
   '[Content_Types].xml':decl+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
   '_rels/.rels':rel('word/document.xml','officeDocument'),'word/_rels/document.xml.rels':rel('styles.xml','styles').replace('</Relationships>',()=>visuals.links.join('')+'</Relationships>'),
   'word/styles.xml':decl+'<w:styles xmlns:w="'+ns+'">'+style('Normal','Normal',12,'','')+style('Title','Title',17,'<w:b/>','<w:keepNext/>')+style('Heading1','heading 1',14,'<w:b/>','<w:keepNext/><w:outlineLvl w:val="0"/>')+style('Keywords','Keywords',11,'<w:i/>','')+style('Reference','Reference',11,'','<w:ind w:left="400" w:hanging="400"/>')+'</w:styles>',
-  'word/document.xml':decl+'<w:document xmlns:w="'+ns+'"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1320" w:bottom="1320" w:left="1440" w:right="1440" w:header="700" w:footer="700" w:gutter="0"/></w:sectPr></w:body></w:document>'
+  'word/document.xml':decl+'<w:document xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:w="'+ns+'"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1320" w:bottom="1320" w:left="1440" w:right="1440" w:header="700" w:footer="700" w:gutter="0"/></w:sectPr></w:body></w:document>'
  });
 }
 

@@ -24,9 +24,9 @@ function mediaCaption(line){
  if(!after.trim()||/^\s*[.:–—)-]/.test(after)||/^\s+\p{Lu}/u.test(after)&&!sentenceEnd(text))return h;
 }
 const tableKey=h=>['t','q'].includes(h.type);
-const mediaBodyKeys=['intro','methods','results','discussion','conclusion'];
+const mediaBodyKeys=['intro','literature','methods','results','discussion','conclusion'];
 const mediaParagraphs=t=>t.split(/\n+/).map(x=>x.trim()).filter(Boolean);
-const mediaName=a=>a.caption||((a.kind==='table'?'Tabela':'Figura')+' sem legenda · '+(a.page?'p. '+a.page:'posição '+a.line));
+const mediaName=a=>a.caption||((a.kind==='equation'?'Equação':a.kind==='table'?'Tabela':'Figura')+' sem legenda · '+(a.page?'p. '+a.page:'posição '+a.line));
 function matchSourceMedia(events,notes=[]){
  const media=[];
  for(const [i,x] of events.entries()){
@@ -102,7 +102,7 @@ function readSavedMedia(list){
  let size=0;const bad=()=>{throw Error('Os elementos visuais do projeto são inválidos.')};
  const str=(x,n=80000)=>{if(typeof x!=='string'||x.length>n)bad();return x};
  return list.map(a=>{
-  if(!a||!['table','figure'].includes(a.kind)||!Number.isInteger(a.line)||a.line<0)bad();
+  if(!a||!['table','figure','equation'].includes(a.kind)||!Number.isInteger(a.line)||a.line<0)bad();
   const x={kind:a.kind,line:a.line,caption:str(a.caption),note:str(a.note),captionFirst:!!a.captionFirst,hidden:!!a.hidden};
   if(a.key){if(!/^[tqfg]-[A-Z0-9.-]{1,30}$/.test(a.key))bad();x.key=a.key}
   if(a.page){if(!Number.isInteger(a.page)||a.page<1||a.page>650)bad();x.page=a.page}

@@ -11,7 +11,7 @@ function wrappedLine(lines,index,first){
   const next=lines[j].trim().replace(/\s+/g,' ');
   const mark=next.match(/^\[\[página (\d+)\]\]$/i);
   if(mark){pendingPage=+mark[1];continue}
-  if(!next||articleHeading(next)||mediaCaption(next)||/^(?:#|\||\*|[•▪]|(?:fonte|nota|source|objetivos?|results|resultados?|methods|resumo|abstract|palavras.chave|key\s*words)\s*[:–-]|\d+[.)]\s+)|^(?:[^\p{Ll}]+)$/iu.test(next)&&!/^\p{Ll}/u.test(next))break;
+  if(!next||articleHeading(next)||mediaCaption(next)||plainMathLine(next)||/^(?:\$\$|\\\[|\\begin\{equation)/.test(next)||/^(?:#|\||\*|[•▪]|(?:fonte|nota|source|objetivos?|results|resultados?|methods|resumo|abstract|palavras.chave|key\s*words)\s*[:–-]|\d+[.)]\s+)|^(?:[^\p{Ll}]+)$/iu.test(next)&&!/^\p{Ll}/u.test(next))break;
   if(/[:;]$/.test(text)||/^\p{Lu}/u.test(next)&&!/[,-]$/.test(text)&&!/\b(?:de|na|o|a|da|do|the|in|of|for|and|with|e|para|em|ou|ao|no|por|com|das|dos|um|uma|nos|nas|fig\.|al\.)$/i.test(text))break;
   text+=(text.endsWith('-')?'':' ')+next;end=j;pageEnd=pendingPage;
  }
@@ -23,8 +23,8 @@ function makeUnits(rows){
  const units=[];let last;
  for(const x of rows){
   if(!x.eligible){last=null;continue}
-  const tied=last&&last.len+x.len<700&&x.group===last.group&&x.id===last.items.at(-1).id+1&&(x.line<=last.items.at(-1).endLine+1||x.page>0&&x.page===last.items.at(-1).page+1&&x.line<=last.items.at(-1).endLine+2);
-  if(x.dependent){
+  const tied=last&&last.len+x.len<700&&x.group===last.group&&x.id===last.items.at(-1).id+1&&(x.line<=last.items.at(-1).endLine+(x.equation||last.items.at(-1).equation?3:1)||x.page>0&&x.page===last.items.at(-1).page+1&&x.line<=last.items.at(-1).endLine+2);
+  if(x.dependent||x.equation&&tied){
    if(!tied){x.orphan=true;last=null;continue}
    last.items.push(x);last.len+=x.len;last.score=Math.max(last.score,x.score);
    x.anchor=last.items[0].id;
@@ -76,7 +76,7 @@ function selectPassages(units,key,limit,seen){
 function passageText(rows){
  let text='',prev;
  for(const x of rows){
-  const adjacent=prev&&(prev.line===x.line||x.dependent)&&prev.group===x.group&&prev.id+1===x.id;
+  const adjacent=prev&&!x.equation&&!prev.equation&&(prev.line===x.line||x.dependent)&&prev.group===x.group&&prev.id+1===x.id;
   text+=(prev?(adjacent?' ':'\n\n'):'')+x.original;
   prev=x;
  }
@@ -94,7 +94,7 @@ function abstractPassage(units,picks){
  }
  const used=new Set();
  for(const [k,role] of [['intro','aim'],['methods','methods'],['results','results'],['conclusion','conclusion']]){
-  const x=picks[k].find(x=>!x.dependent&&x.role===role&&x.len<=72&&!mediaCalls(x.text).length&&!/\[[\d,– -]+\]/.test(x.text));
+  const x=picks[k].find(x=>!x.dependent&&!x.equation&&!x.text.endsWith(':')&&x.role===role&&x.len<=72&&!mediaCalls(x.text).length&&!/\[[\d,– -]+\]/.test(x.text));
   if(x&&!used.has(x.original)&&out.reduce((n,y)=>n+y.len,0)+x.len<=245){out.push(x);used.add(x.original)}
  }
  return out;
@@ -107,8 +107,8 @@ function passageWarnings(r){
  for(const k of articleKeys){
   if(k==='references'||!r.output[k])continue;
   const first=r.output[k].trim();
-  if(needsContext(first)||!sentenceStart(first))issues.push('Verifique a frase que abre a seção “'+r.names[k]+'”. Pode faltar o antecedente.');
-  if(!sentenceEnd(first))issues.push('Confira o fim da seção “'+r.names[k]+'”. O texto parece interrompido.');
+  if(!plainMathLine(first.split('\n')[0])&&(needsContext(first)||!sentenceStart(first)))issues.push('Verifique a frase que abre a seção “'+r.names[k]+'”. Pode faltar o antecedente.');
+  if(!sentenceEnd(first)&&!plainMathLine(first.split('\n').at(-1)))issues.push('Confira o fim da seção “'+r.names[k]+'”. O texto parece interrompido.');
   if(r.output[k]!==r.initial[k])issues.push('“'+r.names[k]+'” foi editada. Compare com a seleção da fonte antes de exportar.');
  }
  if(r.title&&r.title!==r.src.autoTitle||r.keywords!==r.src.keywords.join('; '))issues.push('O título ou as palavras-chave diferem da extração da fonte. Confira a edição.');
@@ -118,12 +118,12 @@ function passageWarnings(r){
 function transitionView(s){
  const {output,names}=s.result,k=s.section;
  if(k==='abstract'||k==='references')return '';
- const i=mediaBodyKeys.indexOf(k),prev=mediaBodyKeys[i-1],next=mediaBodyKeys[i+1];
+ const i=mediaBodyKeys.indexOf(k),prev=mediaBodyKeys.slice(0,i).reverse().find(x=>output[x].trim()),next=mediaBodyKeys.slice(i+1).find(x=>output[x].trim());
  const block=(key,last)=>{
   const p=mediaParagraphs(output[key]);
   const part=p.length?splitSentences(last?p.at(-1):p[0]):[];
   const text=(last?part.at(-1):part[0])||'Nenhum trecho selecionado.';
-  return '<div><small>'+esc(names[key])+' · '+(last?'fim':'início')+'</small><p>'+esc(text)+'</p></div>';
+  return '<div><small>'+esc(names[key])+' · '+(last?'fim':'início')+'</small><p>'+renderedText(text)+'</p></div>';
  };
  return '<details class="transitionView"><summary>Conferir transição entre seções</summary>'+(prev?block(prev,true)+block(k,false):'')+(prev&&next?'<hr>':'')+(next?block(k,true)+block(next,false):'')+'</details>';
 }

@@ -1,12 +1,12 @@
 // Composição extrativa. A unidade de proveniência é uma frase ou uma referência da fonte.
-const articleKeys=['abstract','intro','methods','results','discussion','conclusion','references'];
+const articleKeys=['abstract','intro','literature','methods','results','discussion','conclusion','references'];
 const articleLabels={
- pt:['Resumo','Introdução','Materiais e métodos','Resultados','Discussão','Conclusões','Referências'],
- en:['Abstract','Introduction','Materials and methods','Results','Discussion','Conclusions','References']
+ pt:['Resumo','Introdução','Revisão da literatura','Materiais e métodos','Resultados','Discussão','Conclusões','Referências'],
+ en:['Abstract','Introduction','Literature review','Materials and methods','Results','Discussion','Conclusions','References']
 };
 function articleNames(lang,type){
  const a=[...articleLabels[lang]];
- if(type==='review'){a[2]=lang==='pt'?'Estratégia de revisão':'Review methods';a[3]=lang==='pt'?'Síntese das evidências':'Evidence synthesis'}
+ if(type==='review'){a[3]=lang==='pt'?'Estratégia de revisão':'Review methods';a[4]=lang==='pt'?'Síntese das evidências':'Evidence synthesis'}
  return Object.fromEntries(articleKeys.map((k,i)=>[k,a[i]]));
 }
 const chapterTypes=[
@@ -19,7 +19,7 @@ const chapterTypes=[
  ['results',/^(?:resultados?|results?|achados|findings|experimental results|principais resultados|analise dos resultados|apresentacao dos resultados|sintese das evidencias|evidence synthesis)(?:\s+(?:experimentais|obtidos|da .+|do .+|de .+))?$/],
  ['discussion',/^(?:discussao|discussion|general discussion|limitacoes|implicacoes|study limitations|limitations|perspectivas futuras|future work)(?:\s+(?:da|do|de|e|and)\s+.{1,45})?$/],
  ['aim',/^(?:(?:general |specific )?(?:aims?|objectives?)|objetivos?(?: gerais?| geral| especificos?)?|questao de pesquisa|hipoteses?)$/],
- ['background',/^(?:revisao (?:de literatura|da literatura|bibliografica|teorica)|referencial teorico|estado da arte|fundamentacao teorica|literature review|theoretical framework|related work|background|estado do conhecimento)$/],
+ ['background',/^(?:revisao (?:de literatura|da literatura|bibliografica|teorica|de estudos anteriores)|revisao sistematica da literatura|referencial teorico|estado da arte|fundamentacao teorica|literature review|theoretical framework|related work|background|estado do conhecimento)$/],
  ['intro',/^(?:introducao|introduction|contextualizacao|justificativa|problema de pesquisa|motivacao|general introduction|introducao geral|apresentacao)$/]
 ];
 function articleHeading(line){
@@ -51,8 +51,10 @@ function rhetorical(s,section){
 }
 function splitSentences(t){
  // Não separar decimais, chamadas bibliográficas, abreviações ou iniciais de autores.
+ const spans=formulas(t);
  const cut=/[.!?](?:["”’)]*)\s+(?=[“"(\p{Lu}\d])/gu;let start=0,out=[];
  for(const m of t.matchAll(cut)){
+  if(spans.some(f=>m.index>=f.at&&m.index<f.at+f.text.length))continue;
   const at=m.index+1;
   const end=t.slice(Math.max(start,at-16),at);
   if(/\b(?:al|et|figs?|eqs?|tab|ref|prof|dr|dra|vs|e\.g|i\.e|p|no|cf)\.$/iu.test(end)||(/(?:^|\s)[A-Z]\.$/.test(end)&&!/\b(?:série|series|group|grupo|amostra|sample|tipo|type|condição|specimen|lote|class|classe)\s+[A-Z]\.$/iu.test(end))||/^\s*\d+\.$/.test(t.slice(start,at)))continue;
@@ -94,6 +96,7 @@ function safeAlternative(original,proposed,translation=false){
  return true;
 }
 function citedEntries(body,refs){
+ body=withoutFormulas(body);
  const numeric=new Set(),years=new Map(),t=fold(body);
  for(const m of body.matchAll(/\[([\d ,;–-]+)\]/g)){
   for(const pair of m[1].split(/[,;]/)){
@@ -157,6 +160,16 @@ function articleSource(raw,opts){
    else refs.push({...pos,text:s.slice(0,1800)});
    continue;
   }
+  const mathLine=collectFormula(lines,index);
+  if(mathLine){s=mathLine.text;pos.endLine=mathLine.end+1;index=mathLine.end}
+  if(plainMathLine(s)){
+   if(rows.length>=25000)throw Error('Mais de 25 mil trechos. Selecione o recorte temático da dissertação.');
+   const role=section==='combined'?'results':section==='background'?'background':section||'intro';
+   if(['intro','background','methods','results','discussion','conclusion'].includes(role)){
+    rows.push({...pos,id:++order,role,section,original:s,text:s,eligible:true,equation:true,dependent:false,len:Math.max(1,words(s)),tokens:[]});
+   }
+   continue;
+  }
   if(mediaCaption(s)||/^(?:equação|equation)\s*\d+\s*[.:\-–—]|^(?:fonte|source|nota)\s*[:–]|^\||^\\(?:begin|end)|^doi\s*:/i.test(s))continue;
   if(!sentenceEnd(s)&&s===s.toUpperCase()&&s.length<100)continue;
   const joined=wrappedLine(lines,index,s);
@@ -170,8 +183,8 @@ function articleSource(raw,opts){
    if(/^(?:universidade|university of|programa de p[oó]s[- ]gradua[cç][aã]o|disserta[cç][aã]o apresentada|thesis submitted|d[eé]partement de|departamento de|[Oo]rientadora?\s*:|[Aa]dvisor\s*:)\b/iu.test(original))continue;
    const role=rhetorical(original,section);
    const text=original;
-   const len=words(text),dependent=needsContext(text);
-   const eligible=len>=3&&original.length<=1800&&sentenceStart(original)&&sentenceEnd(original)&&!/\b(?:de|do|da|ao|para|com|em|and|the|of|with|by|from)\.$/iu.test(original);
+   const len=words(text),dependent=needsContext(text)||(/^(?:onde|em que|na qual|nas quais|no qual|nos quais|sendo|where|in which)\b/iu.test(text)&&rows.at(-1)?.equation);
+   const eligible=(len>=3||formulas(original).length>0)&&original.length<=4400&&(sentenceStart(original)||formulas(original)[0]?.at===0||dependent&&rows.at(-1)?.equation)&&(sentenceEnd(original)||original.endsWith(':')&&followingEquation(lines,index))&&!/\b(?:de|do|da|ao|para|com|em|and|the|of|with|by|from)\.$/iu.test(original);
    rows.push({...pos,id:++order,role,section,original,text,eligible,dependent,len,tokens:[...new Set(aTokens(text))]});
   }
  }
@@ -195,13 +208,13 @@ function composeArticle(raw,opts){
     (r.role==='discussion'&&cue.discussion.test(phrase)?2:0)+(r.section==='abstract'?-2:0)-
     (/^(?:ele|ela|isso|esses|nela|this|these|those|they|it)\s/i.test(r.text)?1:0)-
     (mediaCalls(phrase).length?-4:0)-(r.len>65?4:0);
-  const k=r.role==='background'&&opts.type==='review'?'results':['background','aim'].includes(r.role)?'intro':r.role;
+  const k=r.role==='background'&&opts.type==='review'?'results':r.role==='background'?'literature':r.role==='aim'?'intro':r.role;
   r.bin=k;
  }
  const output={},picks={},warnings=[],units=makeUnits(rows);
  const budget=Math.max(450,Math.min(Number(opts.target)||1400,4500));
  let total=0;const seen=new Set();
- for(const [key,fraction] of Object.entries({intro:.19,methods:.21,results:.24,discussion:.17,conclusion:.08})){
+ for(const [key,fraction] of Object.entries(rows.some(x=>x.bin==='literature')?{intro:.14,literature:.14,methods:.19,results:.19,discussion:.15,conclusion:.08}:{intro:.19,literature:0,methods:.21,results:.24,discussion:.17,conclusion:.08})){
   const selected=selectPassages(units,key,Math.round(budget*fraction),seen);
   picks[key]=selected;
   total+=selected.reduce((sum,r)=>sum+r.len,0);
@@ -219,5 +232,7 @@ function composeArticle(raw,opts){
  if(total<budget*.48)warnings.push('O texto disponível não sustentou toda a extensão escolhida. O rascunho ficou mais curto.');
  if(src.refs.length&&!cite.used.length)warnings.push('Não foi possível associar automaticamente as citações. Confira a bibliografia.');
  const title=opts.title||autoTitle||'';
- return {output,picks,initial:{...output},warnings,title,keywords:keywords.join('; '),src,names:articleNames(opts.lang,opts.type)};
+ const names=articleNames(opts.lang,opts.type);
+ if(opts.type!=='review'&&rows.some(x=>/programa experimental|experimental program/i.test(x.chapter)))names.methods=opts.lang==='pt'?'Programa experimental':'Experimental program';
+ return {output,picks,initial:{...output},warnings,title,keywords:keywords.join('; '),src,names};
 }

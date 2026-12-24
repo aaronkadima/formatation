@@ -72,7 +72,7 @@ For these specimens, the closer spacing increased the average capacity without c
 References
 Santos, A. (2021). Example reference.
 [2] Technical note. Example only.`,{lang:'en'});
- ok(articleKeys.every(k=>en.result.output[k].length),'estrutura inglesa');
+ ok(articleKeys.every(k=>k==='literature'||en.result.output[k].length),'estrutura inglesa');
  ok(en.result.output.intro.includes('The objective of this dissertation was to assess the influence'),'objetivo inglês');
  ok(articleSummary(en).linked.used.length===2,'bibliografia inglesa');
  ok(en.result.names.results==='Results'&&en.result.output.methods.includes('35.8 MPa'),'idioma e decimal');
@@ -170,13 +170,107 @@ Essa relação deve ser extrapolada.`;
  throws(()=>readSavedMedia([{...table[0],data:'<html>',ext:'jpeg',height:1,width:1}]));
  ok(articleDocx(mentioned).size>2000&&readingView(mentioned).includes('<table>'),'tabela na leitura e na exportação');
 
+ // Mesma entrada em DOCX/LaTeX, mesma representação editável e prévia sem rede.
+ ok(!plainMathLine('\\(F\\) é diferente de \\(A\\).'),'não classificar prosa entre duas expressões como linha matemática');
+ ok(normalizeOfficeLine('\\(a=b\\)  (3.1)')==='\\[a=b\\tag{3.1}\\]','preservar número externo do Word');
+ const science=newPaper(exampleDissertation),result6=science.result,rawFormula=String.raw`\[\sigma_m=\frac{F}{A}\sqrt{\sum_{i=1}^{n} x_i^2}\tag{2}\]`;
+ ok(result6.names.methods==='Programa experimental'&&result6.output.literature.includes('armadura transversal'),'programa e literatura independentes');
+ ok(formulas(result6.output.methods).length===3&&formulas(result6.output.abstract).length===0,'fórmula e definições ficam no método');
+ ok(equationProvenance(science).length===3&&equationProvenance(science).every(x=>x.includes('linha ')),'origens das equações');
+ ok(articleMap(science).includes('EQUAÇÕES')&&readingView(science).includes('<mfrac>'),'mapa e leitura integral');
+ const mathPreview=renderedText(rawFormula),mathExport=wordMathRuns(rawFormula);
+ ok(['<math ','<mfrac>','<msqrt>','<msubsup>','<mi>σ</mi>','(2)'].every(v=>mathPreview.includes(v)),'MathML de expressão composta');
+ ok(['<m:oMathPara>','<m:oMath>','<m:f>','<m:rad>','<m:sSubSup>','(2)'].every(v=>mathExport.includes(v)),'Word editável de expressão composta');
+ ok(!wordMathRuns('Cálculo de $P_u$ na seção.').includes('<m:oMathPara>')&&wordMathRuns('Cálculo de $P_u$ na seção.').includes('<m:sSub>'),'fórmula em linha');
+ ok(formulas('O valor é R$ 40,00 ou R$ 50,00.').length===0,'moeda não é fórmula');
+ ok(renderedText(String.raw`\(\sqrt[3]{x}\)`).includes('mroot')&&!citedEntries(String.raw`\(\sqrt[3]{x}\)`,[]).missing.length,'raiz cúbica não é referência');
+ ok(renderedText(String.raw`$$\begin{bmatrix}1&2\\3&4\end{bmatrix}$$`).includes('<mtable>'),'matriz');
+ ok(!renderedText(String.raw`$\text{<script>alert(1)</script>}$`).includes('<script>'),'expressão escapada');
+ const unsupported=String.raw`\[\desconhecido{A}\]`;
+ ok(wordMathRuns(unsupported).includes(unsupported)&&renderedText(unsupported).includes('badMath'),'código conservado');
+ throws(()=>mathTree('\\frac{1}{}'));throws(()=>mathTree('x_'));throws(()=>mathTree('x^{}'));throws(()=>mathTree('\\sqrt{a'));throws(()=>mathTree('{'.repeat(55)+'a'+'}'.repeat(55)));throws(()=>mathTree('x'.repeat(4097)));
+ const multiline=newPaper('Métodos\nA tensão é definida pela expressão:\n\n\\begin{equation}\n\\sigma = \\frac{F}{A}\n\\end{equation}\n\nonde F representa a força e A a área.\nResultados\nA carga atingiu 10 kN.');
+ ok(multiline.result.output.methods.includes('A tensão é definida')&&multiline.result.output.methods.includes('onde F')&&formulas(multiline.result.output.methods).length===1,'continuidade com linhas em branco');
+ ok(eqSourceLines(multiline.raw)[0].line===4&&equationProvenance(multiline)[0].includes('linha 4'),'origem multilinha');
+ const native={...science,result:{...result6,output:{...result6.output,methods:rawFormula}}};
+ ok(equationProvenance(native)[0].includes('sem correspondência literal'),'inserção manual indicada');
+ native.result.output.methods=unsupported;
+ ok(equationWarnings(native.result).some(v=>v.includes('não reconhecida')),'alerta Word incompatível');
+ native.result.output.methods='A tensão é \\(x.';
+ ok(equationWarnings(native.result).some(v=>v.includes('incompleto')),'delimitador incompleto');
+ const expression=String.raw`\(\text{foi observado que}\)`;
+ ok(!reviewSection(expression,'pt',0).length&&localRevision(expression,'pt',0)===expression,'notação protegida de revisões');
+ ok(!safeEquationChange('O pico foi $P_A$.','O pico foi $P_B$.'),'proteção de letras em equações');
+ const initial6=articleText(science),assessment=reviewSnapshot(science);
+ ok(assessment.sections.length===7&&assessment.sections.every(x=>x.checks.length>=4&&x.purpose),'roteiro de todas as seções');
+ ok(assessment.sections[0].checks.map(x=>x.title).join('|')==='Contexto e problema|Objetivo|Método e amostra|Resultado principal|Conclusão e alcance','ordem do resumo');
+ ok(assessment.sections.every(x=>x.checks.every(c=>(!c.evidence||x.original.includes(c.evidence))&&(!c.clue||science.raw.includes(c.clue.original)))),'trechos de apoio existentes');
+ ok(assessment.sections[0].checks[0].clue?.chapter.includes('INTRODUÇÃO')&&!assessment.sections[0].checks[0].evidence,'indicação na fonte distinta de evidência do rascunho');
+ ok(assessment.sections[3].short.length===1&&assessment.sections[3].suggestions.length===1,'união preserva símbolos e não inclui explicação de fórmula');
+ ok(!assessment.sections[3].checks[3].evidence&&reviewReport(assessment).includes('[Conferir] Medição e instrumentação'),'não inventar instrumentos');
+ ok(reviewReport(assessment).includes('REVISÃO DA LITERATURA')&&articleText(science)===initial6,'parecer separado do manuscrito');
+ ok(auditSection(review,'methods').checks[0].title==='Fontes e período','critérios para revisão bibliográfica');
+ ok(auditSection(missing,'results').found===0,'sem resultado inventado');
+ ok(auditSection(en,'methods').found>0,'avaliação de fonte em inglês');
+ const pair=['As vigas foram ensaiadas em laboratório.','As vigas foram avaliadas em duas etapas.'];
+ const options=paragraphProposals(science,'methods',pair);
+ ok(options.length===1&&mergeSuggestion(pair.join('\n\n'),options[0])===pair.join(' '),'união só altera fronteira de parágrafo');
+ throws(()=>mergeSuggestion('Trecho divergente.',options[0]));
+ ok(!paragraphProposals(science,'methods',[pair[0],'O objetivo do estudo foi avaliar as vigas.']).length,'não unir temas com objetivo');
+ ok(!paragraphProposals(science,'methods',[pair[0],rawFormula,pair[1]]).length,'equação impede união');
+ ok(!paragraphProposals(science,'methods',[pair[0],'As vigas foram avaliadas na Figura 1.']).length,'elementos citados preservados');
+ ok(!paragraphProposals(science,'methods',['The tests were performed in two stages.','The coating was made of glass.']).length,'assuntos independentes');
+ ok(!nativeChangeAllowed(science,'results',out.results,out.results.replace('207','220')),'não aceitar número inventado');
+ ok(!nativeChangeAllowed(science,'results',out.results,out.results+' O comportamento foi excelente.'),'não aceitar nova avaliação');
+ ok(!nativeChangeAllowed(science,'methods',out.methods,out.methods.replace('P_B','P_Z')),'não aceitar troca de símbolo');
+ ok(!nativeChangeAllowed(science,'results',out.results,out.results.replace('Figura 1','Tabela 1')),'chamada protegida');
+ ok(nativeChangeAllowed(science,'methods',out.methods,mergeSuggestion(out.methods,assessment.sections[3].suggestions[0])),'aceitar reagrupamento fiel');
+ const legacy=JSON.parse(json);delete legacy.output.literature;delete legacy.origins.literature;
+ ok(reopenArticle(legacy).result.output.literature===''&&reopenArticle(legacy).result.output.methods===out.methods,'migração conserva edição salva');
+
  console.log(count,'verificações de artigo passaram.');
 }
+async function testModel(){
+ // Modelo simulado apenas no teste. Nunca carregar um recurso de rede ou baixar pesos.
+ const s=freshArticle();
+ s.raw=exampleDissertation;s.result=composeArticle(s.raw,s.opts);paperState=s;
+ const original=articleText(s),dlg={open:true,setAttribute(){}},button={},status={};
+ document.querySelector=selector=>({'#dlg':dlg,'#audit-status':status,'#audit-run':button})[selector];
+ openScholar('methods');
+ assert.ok(dlg.innerHTML.includes('Unir parágrafos 1 e 2'));
+ let created=0,destroyed=0;
+ globalThis.LanguageModel={availability:async()=>'downloadable',create:async()=>{
+  created++;return {prompt:async input=>{
+   const raw=JSON.parse(input.split('\n\n').at(-1));
+   if(raw===s.result.output.methods)return raw.replace('\n\n',' ');
+   if(raw===s.result.output.results)return raw.replace('207','240');
+   return raw;
+  },destroy(){destroyed++}};
+ }};
+ await reviewProse();
+ assert.equal(created,0);assert.match(status.textContent,/Não há modelo/);
+ globalThis.LanguageModel.availability=async()=>'available';
+ await reviewProse();
+ assert.equal(created,7);assert.equal(destroyed,7);
+ assert.equal(scholarly.sections.filter(sec=>sec.model).length,1);
+ assert.ok(scholarly.sections.find(sec=>sec.k==='methods').model);
+ assert.match(scholarly.sections.find(sec=>sec.k==='results').status,/descartada/);
+ assert.equal(articleText(s),original);
+ assert.ok(dlg.innerHTML.includes('Proposta de redação da IA'));
+ openScholar('abstract');
+ globalThis.LanguageModel.availability=async()=>{dlg.open=false;return 'available'};
+ await reviewProse();assert.equal(created,7);
+ delete globalThis.LanguageModel;
+ console.log('Revisão simulada em sete seções, bloqueio de alterações, ausência de modelo e cancelamento OK.');
+}
+async function run(){
 for(const file of ['index.html','revisor-offline.html']){
  const html=fs.readFileSync(path.join(__dirname,'../out/dev',file),'utf8');
  assert(html.includes("connect-src 'none'"));
  const src=html.split('<script>')[1].split('</script>')[0];
  const context=vm.createContext({document:stub(),window:{...stub(),scrollTo(){}},location:{hash:'#artigo'},TextEncoder,TextDecoder,URLSearchParams,Blob,console,assert});
  console.log(file);
- vm.runInContext(src+'\n('+test.toString()+')()',context,{timeout:15000});
+ await vm.runInContext(src+'\n('+test.toString()+')();('+testModel.toString()+')()',context,{timeout:15000});
 }
+}
+run().catch(e=>{console.error(e);process.exitCode=1});
